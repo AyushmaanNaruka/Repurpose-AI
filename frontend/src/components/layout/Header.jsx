@@ -31,6 +31,7 @@ const pageTitles = {
   '/settings': 'Settings',
   '/chat': 'AI Assistant',
   '/compare': 'Drug Comparison',
+  '/architecture': 'Architecture',
 };
 
 const Header = ({ onMenuClick }) => {

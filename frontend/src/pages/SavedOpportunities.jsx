@@ -15,7 +15,7 @@ import {
 import useAppStore from '../store';
 import { ROUTES } from '../utils/constants';
 import { formatTimeAgo, formatDrugName, formatScore } from '../utils/formatters';
-import { sortBy, groupBy } from '../utils/helpers';
+import { cn, sortBy, groupBy } from '../utils/helpers';
 import Card from '../components/common/Card';
 import Button from '../components/common/Button';
 import Badge from '../components/common/Badge';

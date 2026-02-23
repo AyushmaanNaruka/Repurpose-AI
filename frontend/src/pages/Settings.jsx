@@ -7,16 +7,18 @@ import {
   Bell,
   Shield,
   Database,
-  Palette,
   ChevronRight,
   Loader2,
   Check,
   AlertCircle,
+  AlertTriangle,
+  Trash2,
 } from 'lucide-react';
 import Card from '../components/common/Card';
 import Button from '../components/common/Button';
+import Modal from '../components/common/Modal';
 import useAppStore from '../store';
-import { clearCache } from '../services/api';
+import { clearAllData } from '../services/api';
 import { ROUTES } from '../utils/constants';
 
 const settingsSections = [
@@ -56,7 +58,7 @@ const settingsSections = [
     description: 'Manage cached data and storage',
     icon: Database,
     items: [
-      { label: 'Clear Cache', description: 'Remove cached search results' },
+      { label: 'Clear All Data', description: 'Remove all cache, conversations, reports, and history' },
       { label: 'Search History', description: 'Manage your search history' },
     ],
   },
@@ -64,21 +66,28 @@ const settingsSections = [
 
 const Settings = () => {
   const navigate = useNavigate();
-  const { user, sidebarCollapsed, toggleSidebar, clearHistory } = useAppStore();
+  const { user, sidebarCollapsed, toggleSidebar, clearAllData: clearAllState } = useAppStore();
   const [clearingCache, setClearingCache] = useState(false);
   const [cacheCleared, setCacheCleared] = useState(false);
   const [cacheError, setCacheError] = useState(null);
+  const [showClearAllModal, setShowClearAllModal] = useState(false);
 
-  const handleClearCache = async () => {
+  const handleClearCache = () => {
+    setShowClearAllModal(true);
+  };
+
+  const handleConfirmClearAll = async () => {
     setClearingCache(true);
     setCacheError(null);
+    setShowClearAllModal(false);
     try {
-      await clearCache();
+      await clearAllData();
+      clearAllState();
       setCacheCleared(true);
       setTimeout(() => setCacheCleared(false), 3000);
     } catch (error) {
-      console.error('Failed to clear cache:', error);
-      setCacheError('Failed to clear cache. Please try again.');
+      console.error('Failed to clear all data:', error);
+      setCacheError('Failed to clear data. Please try again.');
       setTimeout(() => setCacheError(null), 5000);
     } finally {
       setClearingCache(false);
@@ -91,7 +100,7 @@ const Settings = () => {
 
   const handleSettingAction = (sectionId, itemLabel) => {
     if (sectionId === 'data') {
-      if (itemLabel === 'Clear Cache') {
+      if (itemLabel === 'Clear All Data') {
         handleClearCache();
       } else if (itemLabel === 'Search History') {
         handleSearchHistory();
@@ -185,10 +194,10 @@ const Settings = () => {
 
                 <div className="space-y-2">
                   {section.items.map((item) => {
-                    const isClearCache = section.id === 'data' && item.label === 'Clear Cache';
-                    const isLoading = isClearCache && clearingCache;
-                    const isSuccess = isClearCache && cacheCleared;
-                    const hasError = isClearCache && cacheError;
+                    const isClearAll = section.id === 'data' && item.label === 'Clear All Data';
+                    const isLoading = isClearAll && clearingCache;
+                    const isSuccess = isClearAll && cacheCleared;
+                    const hasError = isClearAll && cacheError;
 
                     return (
                       <button
@@ -198,12 +207,12 @@ const Settings = () => {
                         className="w-full flex items-center justify-between p-3 rounded-lg hover:bg-brand-darker transition-colors group disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <div className="text-left">
-                          <p className="font-medium text-text-primary">{item.label}</p>
+                          <p className={`font-medium ${isClearAll ? 'text-red-400' : 'text-text-primary'}`}>{item.label}</p>
                           <p className="text-sm text-text-muted">
                             {hasError ? (
                               <span className="text-error">{cacheError}</span>
                             ) : isSuccess ? (
-                              <span className="text-success">Cache cleared successfully!</span>
+                              <span className="text-success">All data cleared successfully!</span>
                             ) : (
                               item.description
                             )}
@@ -215,6 +224,8 @@ const Settings = () => {
                           <Check className="w-5 h-5 text-success" />
                         ) : hasError ? (
                           <AlertCircle className="w-5 h-5 text-error" />
+                        ) : isClearAll ? (
+                          <Trash2 className="w-5 h-5 text-red-400 group-hover:text-red-300 transition-colors" />
                         ) : (
                           <ChevronRight className="w-5 h-5 text-text-muted group-hover:text-text-primary transition-colors" />
                         )}
@@ -230,11 +241,49 @@ const Settings = () => {
 
       {/* Version info */}
       <div className="mt-8 text-center text-sm text-text-muted">
-        <p>Repurpose.AI v2.0.0</p>
+        <p>Repurpose.AI v3.1.0</p>
         <p className="mt-1">
           &copy; {new Date().getFullYear()} All rights reserved
         </p>
       </div>
+
+      {/* Clear All Data Confirmation Modal */}
+      <Modal
+        isOpen={showClearAllModal}
+        onClose={() => setShowClearAllModal(false)}
+        title="Clear All Data"
+        description="This action cannot be undone."
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setShowClearAllModal(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" size="sm" onClick={handleConfirmClearAll}>
+              <Trash2 className="w-4 h-4" />
+              Clear Everything
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-text-secondary text-sm">
+            This will permanently delete:
+          </p>
+          <ul className="text-text-secondary text-sm space-y-1.5 ml-4 list-disc">
+            <li>All search cache and results</li>
+            <li>All chat conversations</li>
+            <li>All generated reports (PDF and Excel)</li>
+            <li>Search history and saved opportunities</li>
+          </ul>
+          <div className="mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-lg flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+            <p className="text-red-400 text-sm font-medium">
+              This action is irreversible. Are you sure you want to proceed?
+            </p>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

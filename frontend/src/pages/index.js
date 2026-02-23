@@ -7,4 +7,5 @@ export { default as SavedOpportunities } from './SavedOpportunities';
 export { default as Integrations } from './Integrations';
 export { default as Settings } from './Settings';
 export { default as Compare } from './Compare';
+export { default as Architecture } from './Architecture';
 export { default as Login } from './Login';

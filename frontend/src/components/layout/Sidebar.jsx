@@ -15,6 +15,7 @@ import {
   Dna,
   LogOut,
   MessageSquare,
+  GitBranch,
 } from 'lucide-react';
 import { cn } from '../../utils/helpers';
 import { NAV_ITEMS, ROUTES } from '../../utils/constants';
@@ -33,6 +34,7 @@ const icons = {
   Plug,
   Settings,
   MessageSquare,
+  GitBranch,
 };
 
 const Sidebar = () => {

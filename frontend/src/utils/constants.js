@@ -134,6 +134,7 @@ export const ROUTES = {
   COMPARE: '/compare',
   INTEGRATIONS: '/integrations',
   SETTINGS: '/settings',
+  ARCHITECTURE: '/architecture',
   LOGIN: '/login',
 };
 
@@ -151,6 +152,7 @@ export const NAV_ITEMS = {
     { path: ROUTES.RESULTS, label: 'Market Insights', icon: 'TrendingUp' },
   ],
   configuration: [
+    { path: ROUTES.ARCHITECTURE, label: 'Architecture', icon: 'GitBranch' },
     { path: ROUTES.INTEGRATIONS, label: 'Integrations', icon: 'Plug' },
     { path: ROUTES.SETTINGS, label: 'Settings', icon: 'Settings' },
   ],

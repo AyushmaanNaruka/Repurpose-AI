@@ -15,6 +15,7 @@ export const ENDPOINTS = {
   CACHE_STATS: '/api/search/cache/stats',
   CLEAR_CACHE: '/api/search/cache/clear',
   CLEAR_DRUG_CACHE: (drugName) => `/api/search/cache/${drugName}`,
+  CLEAR_ALL_DATA: '/api/data/clear-all',
 
   // Chat endpoints
   CHAT: '/api/chat',

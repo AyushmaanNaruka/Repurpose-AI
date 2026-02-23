@@ -100,6 +100,15 @@ export const clearCache = async () => {
 };
 
 /**
+ * Clear ALL platform data (cache, conversations, reports)
+ * @returns {Promise<object>} Detailed results per section
+ */
+export const clearAllData = async () => {
+  const response = await api.delete(ENDPOINTS.CLEAR_ALL_DATA);
+  return response.data;
+};
+
+/**
  * Clear cache for specific drug
  * @param {string} drugName - Drug name to clear
  * @returns {Promise<object>} Confirmation

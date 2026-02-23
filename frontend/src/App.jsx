@@ -11,6 +11,7 @@ import {
   Compare,
   Integrations,
   Settings,
+  Architecture,
   Login,
 } from './pages';
 
@@ -36,6 +37,7 @@ function App() {
           <Route path="compare" element={<Compare />} />
           <Route path="integrations" element={<Integrations />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="architecture" element={<Architecture />} />
         </Route>
 
         {/* Fallback */}

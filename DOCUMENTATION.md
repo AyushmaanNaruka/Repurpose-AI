@@ -447,54 +447,813 @@ The Decision Rules Engine (`backend/app/decision/rules_engine.py`) applies expli
 
 ## 5. Multi-Agent System
 
+### Overview
+
+The platform deploys **18 specialized agents** organized into **5 tiers** plus a **chat orchestration layer**. All pipeline agents extend the `BaseAgent` abstract class, ensuring a uniform interface for the LangGraph workflow. The 3 EY Pipeline Wrappers (Tier 5) adapt chat worker agents to this same interface, creating a **unified brain** where both Search and Chat share the same 18-agent pipeline.
+
 ### Agent Architecture
 
-All agents inherit from `BaseAgent` abstract class:
+All pipeline agents inherit from `BaseAgent` abstract class:
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                      BaseAgent (Abstract)                        │
 │  ┌───────────────────────────────────────────────────────────┐  │
 │  │  Properties:                                               │  │
-│  │  - name: str                                               │  │
-│  │  - description: str                                        │  │
-│  │  - data_sources: List[str]                                 │  │
+│  │  - name: str           (display name)                      │  │
+│  │  - description: str    (agent purpose)                     │  │
+│  │  - data_sources: List[str]  (external APIs used)           │  │
 │  │                                                            │  │
 │  │  Abstract Methods:                                         │  │
-│  │  - fetch_data(drug_name) → Raw API response                │  │
-│  │  - process_data(raw_data) → List[EvidenceItem]             │  │
+│  │  - fetch_data(drug_name, context) → dict (raw API data)    │  │
+│  │  - process_data(raw_data, drug_name) → List[EvidenceItem]  │  │
 │  │                                                            │  │
 │  │  Concrete Methods:                                         │  │
 │  │  - run(drug_name) → AgentResponse (orchestrates flow)      │  │
+│  │  - test_connection() → bool (health check)                 │  │
 │  │  - _extract_indication(text) → str (keyword matching)      │  │
 │  │  - _sanitize_drug_name(name) → str                         │  │
+│  │  - _truncate_text(text, max_len) → str                     │  │
+│  │                                                            │  │
+│  │  Run Flow:                                                 │  │
+│  │    run() → fetch_data() → process_data() → AgentResponse   │  │
+│  │    (with timing, error handling, logging)                   │  │
 │  └───────────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
+**EvidenceItem Schema** — the standardized output of every agent:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `source` | str | Agent name (e.g., "PubMed", "ChEMBL") |
+| `indication` | str | Medical condition (e.g., "Type 2 Diabetes") |
+| `summary` | str | Brief description of the evidence |
+| `relevance_score` | float | 0.0 – 1.0 relevance to drug repurposing |
+| `url` | str | Link to source |
+| `publication_date` | str | ISO date string |
+| `evidence_type` | str | Category (e.g., "clinical_trial", "literature", "bioactivity") |
+
 ### Agent Summary Table
 
-| Tier | Agent | Data Source | Max Results | Key Features |
-|------|-------|-------------|-------------|--------------|
-| 1 | Literature | PubMed/NCBI | 50 articles | MeSH terms, recency scoring |
-| 1 | Clinical Trials | ClinicalTrials.gov | 100 trials | Phase scoring, status tracking |
-| 1 | Bioactivity | ChEMBL | 100 activities | IC50 scoring, target mapping |
-| 1 | Patent | USPTO PatentsView | 50 patents | Expiry timeline, FTO risk, competitive filers |
-| 1 | Internal | Mock DB | Unlimited | Proprietary data simulation |
-| 2 | OpenFDA | FDA | 100 events | Adverse events, drug labels |
-| 2 | OpenTargets | Open Targets | 50 associations | Target-disease scoring |
-| 2 | Semantic Scholar | S2 | 50 papers | Citation analysis |
-| 3 | DailyMed | NLM | 20 labels | SPL documents |
-| 3 | KEGG | KEGG | 50 pathways | Pathway interactions |
-| 3 | UniProt | UniProt | 50 proteins | Protein data |
-| 3 | Orange Book | FDA | 50 approvals | Patent/exclusivity |
-| 4 | RxNorm | NLM | 20 concepts | Drug nomenclature |
-| 4 | WHO | WHO | 50 entries | Essential medicines |
-| 4 | DrugBank | DrugBank | 50 interactions | Drug interactions |
-| 4 | Market Data | WHO GHO/Wikidata/PMC | N/A | Free epidemiology |
-| 5 | **IQVIA Pipeline** | MarketAnalyzer | 14 indications | Scans top therapeutic areas for market size, CAGR, unmet need |
-| 5 | **EXIM Pipeline** | EXIM DB | Per drug | Import-export trade data as evidence items |
-| 5 | **Web Intel Pipeline** | Web search | 6 results | Guidelines, RWE, news, publications as evidence |
+| Tier | # | Agent | Data Source | API Endpoint | Max Results | Key Features |
+|------|---|-------|-------------|--------------|-------------|--------------|
+| 1 | 1 | Literature | PubMed/NCBI | Entrez E-utilities | 50 articles | MeSH terms, recency scoring, repurposing keyword boost |
+| 1 | 2 | Clinical Trials | ClinicalTrials.gov | REST API v2 | 100 trials | Phase scoring, 3-fallback bot detection, status tracking |
+| 1 | 3 | Bioactivity | ChEMBL (EBI) | ChEMBL REST API | 100 activities | IC50 potency scoring, target enrichment, disease inference |
+| 1 | 4 | Patent | USPTO PatentsView | PatentsView v2 | 25 patents | FTO risk assessment, expiry estimation, curated fallback |
+| 1 | 5 | Internal | Mock R&D DB | Local (in-memory) | Variable | 50+ curated drugs, priority ranking, confidential flag |
+| 2 | 6 | OpenFDA | FDA | 3 FDA endpoints | 20 | FAERS adverse events + drug labels + recalls |
+| 2 | 7 | OpenTargets | Open Targets | GraphQL API | Variable | Phase-based scoring, mechanisms of action, disease links |
+| 2 | 8 | Semantic Scholar | Semantic Scholar | Paper Search API | 50 papers | Citation influence metrics, 429 retry backoff, PDF detection |
+| 3 | 9 | DailyMed | NLM DailyMed | SPL search API | 10 labels | FDA label structure, active ingredients, SPL documents |
+| 3 | 10 | KEGG | KEGG | KEGG REST API | 150 | Pathway-disease linking, plain-text parser, multi-drug |
+| 3 | 11 | UniProt | UniProt | REST search API | 20 proteins | Disease associations, protein function, dual-fallback search |
+| 3 | 12 | Orange Book | FDA Orange Book | drugsfda API | 20 approvals | Submission-level parsing, TE codes, exclusivity data |
+| 4 | 13 | RxNorm | NLM RxNorm | 6 REST endpoints | 5/category | 5-category parallel queries, interaction severity, drug classes |
+| 4 | 14 | WHO | WHO EML (curated) | Local (in-memory) | 20+ entries | Essential medicines status, 7 disease burden profiles |
+| 4 | 15 | DrugBank | DrugBank API | /drugs endpoint | 10+ items | 11-drug curated fallback, targets, toxicity, pharmacology |
+| 4 | 16 | Market Data | WHO GHO/Wikidata/PMC | 3 public APIs | N/A | 3-source convergence, ICD-10 mapping, market size estimation |
+| 5 | 17 | **IQVIA Pipeline** | MarketAnalyzer | Internal delegation | 14 indications | Scans 14 therapeutic areas for market size, CAGR, unmet need |
+| 5 | 18 | **EXIM Pipeline** | EXIMAgent | Internal delegation | Per drug | Import-export trade volumes as evidence items |
+| 5 | 19 | **Web Intel Pipeline** | WebIntelligenceAgent | Internal delegation | 6 results | Guidelines, RWE, news, publications as evidence |
+| Chat | — | **Master Agent** | 7 Worker Groups + Pipeline | LLM + all agents | — | Intent classification, entity extraction, response synthesis |
+| Chat | — | **EXIM Trade Agent** | UN Comtrade (mock) | Local database | 8 drugs | Exporter/importer tables, YoY growth, strategic insights |
+| Chat | — | **Web Intelligence Agent** | Curated web results | Topic matching | 6 results | Source type classification, credibility weighting |
+| Chat | — | **File Upload Agent** | ChromaDB vector store | Local RAG | Variable | PDF chunking, semantic search, context-aware Q&A |
+
+---
+
+### TIER 1 — Core Evidence Agents
+
+Core agents query the primary biomedical databases that form the foundation of every drug repurposing analysis. These agents provide the highest-impact evidence: publications, clinical trials, molecular bioactivity, patent landscape, and proprietary internal data.
+
+#### 1. Literature Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/literature_agent.py` |
+| **Data Source** | PubMed / NCBI Entrez E-utilities |
+| **API** | `Entrez.esearch()` + `Entrez.efetch()` (via BioPython) |
+| **Max Results** | 50 articles (configurable) |
+| **Rate Limit** | `PUBMED_RATE_LIMIT` from config |
+| **Evidence Type** | `literature` |
+
+**Purpose:** Searches the world's largest biomedical literature database (35M+ articles) for drug repurposing evidence, off-label use studies, and repositioning publications.
+
+**How It Works:**
+- Constructs a targeted PubMed query: `"{drug_name} AND (repurposing OR repositioning OR new indication OR off-label)"`
+- Uses BioPython's Entrez module (synchronous, executed in a thread pool via `asyncio`)
+- Fetches article metadata: PMID, title, abstract, year, authors, journal
+
+**Relevance Scoring:**
+- Base score: 0.5
+- Recency boost: +0.2 (≤3 years), +0.15 (≤5 years), +0.1 (≤10 years)
+- Keyword boost: additional score for repurposing-specific terms in title/abstract
+
+**Key Features:**
+- Indication extraction from title and abstract text using keyword matching
+- Custom connection test via `Entrez.einfo()`
+- Thread-pooled execution for the synchronous Entrez API
+
+---
+
+#### 2. Clinical Trials Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/clinical_trials_agent.py` |
+| **Data Source** | ClinicalTrials.gov REST API v2 |
+| **API** | `https://clinicaltrials.gov/api/v2/studies` |
+| **Max Results** | 100 trials (configurable) |
+| **Rate Limit** | `CLINICAL_TRIALS_RATE_LIMIT` |
+| **Evidence Type** | `clinical_trial` |
+
+**Purpose:** Searches the world's largest clinical trial registry (450K+ trials) for active, completed, and planned studies involving the target drug.
+
+**How It Works:**
+- Queries the v2 REST API with drug name search
+- Implements a **3-fallback architecture** to handle bot detection and TLS fingerprinting:
+  1. `aiohttp` with browser-like headers and custom SSL context
+  2. `curl` subprocess (bypasses TLS fingerprinting entirely)
+  3. `httpx` as a last resort
+- Handles both API v1 (direct array) and v2 (wrapped) response formats
+
+**Relevance Scoring:**
+- Phase-weighted: Phase 4 > Phase 3 > Phase 2 > Phase 1
+- Status boost: completed trials score higher than recruiting/planned
+- Recency: recently completed trials get additional score
+
+**Key Features:**
+- Triple-fallback for maximum reliability against API blocking
+- Browser-like headers to avoid 403 responses
+- Cross-platform curl fallback (Windows/Unix)
+- Extracts: NCT ID, phase, status, conditions, enrollment, start/completion dates
+
+---
+
+#### 3. Bioactivity Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/bioactivity_agent.py` |
+| **Data Source** | ChEMBL (EMBL-EBI) |
+| **API** | `https://www.ebi.ac.uk/chembl/api/data` |
+| **Max Results** | 100 activities (configurable) |
+| **Rate Limit** | `CHEMBL_RATE_LIMIT` |
+| **Evidence Type** | `bioactivity` |
+
+**Purpose:** Fetches molecular activity data from the world's largest bioactivity database (2M+ compounds). Provides IC50/EC50/Ki/Kd values, target mapping, and potency assessments critical for mechanistic repurposing evidence.
+
+**How It Works:**
+- Step 1: Search molecule by drug name → get ChEMBL ID
+- Step 2: Query bioactivity data (IC50, EC50, Ki, Kd values)
+- Step 3: Enrich with target protein information (parallel requests for up to 20 unique targets)
+- Groups activities by target and calculates average IC50 values
+
+**Relevance Scoring:**
+- IC50 potency: < 100 nM (+0.3), < 1 μM (+0.2), < 10 μM (+0.1)
+- Activity count boost for targets with multiple data points
+- Base score: 0.5
+
+**Key Features:**
+- Target enrichment with parallel API requests
+- IC50-based potency assessment (sub-nanomolar = highly druggable)
+- Target-to-disease keyword mapping (kinase → cancer, PPAR → diabetes, COX → inflammation, etc.)
+- Connection test via `/status.json` endpoint
+
+---
+
+#### 4. Patent Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/patent_agent.py` |
+| **Data Source** | USPTO PatentsView API (free, no key required) |
+| **API** | `https://search.patentsview.org/api/v1/patent/` |
+| **Max Results** | 25 patents (configurable) |
+| **Rate Limit** | `USPTO_RATE_LIMIT` |
+| **Evidence Type** | `patent` |
+
+**Purpose:** Searches the US patent database (12M+ patents) for IP landscape analysis including patent expiry timelines, freedom-to-operate (FTO) risk assessment, and competitive filing activity.
+
+**How It Works:**
+- Queries PatentsView v2 API with title/abstract text search
+- Falls back to curated mock data for 5 common drugs if API unreachable
+- Calculates patent expiry (20 years from filing date)
+- Assigns FTO risk levels based on remaining patent life
+
+**Relevance Scoring:**
+- Base: 0.4
+- Recency boost: recent patents (+0.15)
+- Keyword boost: repurposing/repositioning terms (+0.1)
+- Drug name in title (+0.05)
+- Expiring within 5 years (+0.1)
+
+**FTO Risk Assessment:**
+
+| Remaining Life | FTO Risk | Meaning |
+|----------------|----------|---------|
+| > 10 years | **High** | Strong patent protection, limited FTO |
+| 5-10 years | **Medium** | Moderate protection, plan around expiry |
+| < 5 years | **Low** | Approaching expiry, FTO improving |
+| Expired | **Clear** | No patent barrier |
+
+**Key Features:**
+- Curated mock data fallback for metformin, sildenafil, adalimumab, ibuprofen, atorvastatin
+- `get_patent_landscape()` helper returns formatted tables + competitive filer charts for chat
+- Patent expiry estimation (note: does not account for PTE/PTA extensions)
+
+---
+
+#### 5. Internal Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/internal_agent.py` |
+| **Data Source** | In-memory mock R&D database |
+| **API** | Local (no external calls) |
+| **Max Results** | Variable (typically 3-5 per drug) |
+| **Rate Limit** | None |
+| **Evidence Type** | `internal` |
+
+**Purpose:** Simulates a proprietary pharmaceutical R&D database with 50+ curated drugs and their repurposing potential. Demonstrates enterprise RAG capability — in production, this would connect to a company's internal knowledge base.
+
+**How It Works:**
+- Looks up drug name (case-insensitive) in an in-memory dictionary of 50+ drugs
+- Each entry contains: indications (1-3 repurposing targets), research notes, priority level
+- Simulates realistic database latency (0.5s `asyncio.sleep`)
+- Returns generic "Under Investigation" placeholder for unknown drugs
+
+**Relevance Scoring:**
+- Priority-based: High = 0.8, Medium = 0.6, Low = 0.4
+
+**Drug Coverage (examples):**
+
+| Drug | Priority | Repurposing Indications |
+|------|----------|------------------------|
+| Metformin | High | Longevity, Cancer Prevention, Neuroprotection |
+| Sildenafil | High | PAH (approved), Raynaud's, Alzheimer's |
+| Propranolol | High | Infantile hemangioma, Cancer metastasis, PTSD |
+| Disulfiram | High | Cancer (glioblastoma), Lyme disease, Cocaine addiction |
+| Thalidomide | High | Multiple myeloma, ENL, Crohn's disease |
+| Rapamycin | High | Anti-aging, Organ transplant, Tuberous sclerosis |
+| Aspirin | Medium | Colorectal cancer prevention, Pre-eclampsia |
+| Statins | Medium | Alzheimer's, Cancer, Anti-inflammatory |
+
+**Key Features:**
+- All evidence marked `confidential=True` in metadata
+- 50+ drugs spanning oncology, neurology, cardiology, immunology, infectious disease
+- Research notes include mechanism rationale and trial phase context
+
+---
+
+### TIER 2 — Regulatory & Target Validation Agents
+
+Tier 2 agents provide regulatory safety data, target validation, and enhanced literature evidence. They corroborate Tier 1 findings with adverse event profiles, gene-disease associations, and citation-weighted publications.
+
+#### 6. OpenFDA Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/openfda_agent.py` |
+| **Data Source** | FDA (3 endpoints) |
+| **API** | `https://api.fda.gov/drug/` (event, label, enforcement) |
+| **Max Results** | 20 (configurable) |
+| **Rate Limit** | 240 req/min (no API key required) |
+| **Evidence Type** | `adverse_event`, `drug_label`, `recall` |
+
+**Purpose:** Queries three separate FDA data streams — FAERS adverse event reports, drug labeling information, and enforcement/recall actions — to build a safety profile for the drug.
+
+**How It Works:**
+- Parallel queries to 3 FDA endpoints:
+  1. **FAERS Adverse Events** — counts adverse reactions by term
+  2. **Drug Labels** — brand/generic name, manufacturer, indications
+  3. **Enforcement Actions** — recalls with classification and reason
+- Tags each result with `_data_type` for routing to specific processors
+
+**Relevance Scoring:**
+- Adverse events: count-based (>10K reports = 0.85, >5K = 0.75, >1K = 0.65, >100 = 0.55)
+- Recalls: classification-based (Class I = 0.9, Class II = 0.7, Class III = 0.5)
+- Labels: fixed 0.6
+
+**Key Features:**
+- Reaction-to-indication mapping (cardiac reactions → Cardiovascular Disease, neoplasm → Cancer, etc.)
+- Three distinct evidence streams from a single agent
+- No API key required (240 requests/minute rate limit)
+
+---
+
+#### 7. OpenTargets Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/opentargets_agent.py` |
+| **Data Source** | Open Targets Platform |
+| **API** | `https://api.platform.opentargets.org/api/v4/graphql` |
+| **Max Results** | Variable (all associations returned) |
+| **Rate Limit** | `OPENTARGETS_RATE_LIMIT` |
+| **Evidence Type** | `target_validation` |
+
+**Purpose:** Provides gene-disease association scores, known indications, and mechanisms of action from the Open Targets genomics platform. Critical for validating whether a drug's molecular targets are linked to potential repurposing indications.
+
+**How It Works:**
+- GraphQL query: searches for drug by name → returns drug ID
+- Fetches: known indications (with clinical phase), mechanisms of action (target + action type), linked disease associations (with evidence scores)
+- Skips weak associations (score < 0.1)
+
+**Relevance Scoring (phase-based):**
+
+| Clinical Phase | Relevance Score |
+|----------------|-----------------|
+| Phase 4 (approved) | 0.95 |
+| Phase 3 | 0.85 |
+| Phase 2 | 0.75 |
+| Phase 1 | 0.65 |
+| Preclinical | 0.50 |
+
+**Key Features:**
+- GraphQL-based queries (no REST)
+- Multi-evidence type extraction: indications, mechanisms of action, linked diseases
+- Therapeutic area extraction for each indication
+- No API key required
+
+---
+
+#### 8. Semantic Scholar Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/semantic_scholar_agent.py` |
+| **Data Source** | Semantic Scholar (Allen AI) |
+| **API** | `https://api.semanticscholar.org/graph/v1/paper/search` |
+| **Max Results** | 50 papers (configurable, capped at 100) |
+| **Rate Limit** | Strict 429 handling with exponential backoff (10s → 20s → 40s) |
+| **Evidence Type** | `literature` |
+
+**Purpose:** Provides citation-weighted literature search with influence scoring. Complements the Literature Agent (PubMed) by adding citation metrics, influential citation counts, and open access PDF detection.
+
+**How It Works:**
+- Runs 1-3 consolidated search queries depending on API key availability:
+  - Base: `"{drug_name} drug repurposing repositioning"`
+  - With key: additional queries for `"repositioning therapeutic"` and `"new indication"`
+- Rate-limited delays between queries (3-5s without key)
+- Deduplicates by paperId across queries
+
+**Relevance Scoring (multi-factor):**
+- Citation boost: >500 citations (+0.25), >200 (+0.2), >100 (+0.15), >50 (+0.1), >10 (+0.05)
+- Influential citation boost: >50 (+0.15), >20 (+0.1), >5 (+0.05)
+- Recency boost: 2023+ (+0.15), 2020+ (+0.12), 2018+ (+0.08), 2015+ (+0.05)
+- Keyword boost: +0.02 per repurposing keyword match (capped at +0.1)
+
+**Key Features:**
+- Advanced rate limit handling with exponential retry backoff
+- Citation influence metrics (total + influential citations)
+- Open access PDF URL detection
+- Multi-keyword expansion when API key available
+- Results sorted by composite relevance score
+
+---
+
+### TIER 3 — Drug Information & Pathway Agents
+
+Tier 3 agents provide detailed drug labeling, biochemical pathway data, protein target information, and FDA approval/exclusivity records. They enrich the evidence base with mechanistic and regulatory context.
+
+#### 9. DailyMed Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/dailymed_agent.py` |
+| **Data Source** | DailyMed (NLM) |
+| **API** | `https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json` |
+| **Max Results** | 10 labels (configurable) |
+| **Rate Limit** | `DAILYMED_RATE_LIMIT` |
+| **Evidence Type** | `drug_label` |
+
+**Purpose:** Fetches FDA-approved Structured Product Labeling (SPL) documents from DailyMed. Provides official drug labeling information including approved indications, active ingredients, and manufacturer data.
+
+**How It Works:**
+- Searches DailyMed SPL database by drug name
+- Extracts: setid, brand name, generic name, labeler (manufacturer), active ingredients
+- Links to DailyMed drugInfo.cfm pages for full label access
+- Indication extracted from SPL title
+
+**Relevance Scoring:** Fixed at 0.65 (regulatory-grade data)
+
+**Key Features:**
+- DailyMed setid as unique identifier
+- Product-level active ingredient extraction
+- Direct links to full FDA-approved labels
+
+---
+
+#### 10. KEGG Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/kegg_agent.py` |
+| **Data Source** | KEGG (Kyoto Encyclopedia of Genes and Genomes) |
+| **API** | `https://rest.kegg.jp/` (plain-text REST API) |
+| **Max Results** | Up to 150 (3 drugs × 10 pathways × 15 diseases) |
+| **Rate Limit** | `KEGG_RATE_LIMIT` |
+| **Evidence Type** | `pathway` |
+
+**Purpose:** Maps drugs to biological pathways and disease associations. Essential for understanding the mechanistic basis of repurposing — if a drug modulates a pathway linked to a new disease, that's a strong repurposing signal.
+
+**How It Works:**
+- Step 1: Search drug → `/find/drug/{drug_name}` (tab-delimited response)
+- Step 2: Get drug details → `/get/{drug_id}` (flat-file format)
+- Step 3: Link to pathways → `/link/pathway/{drug_id}`
+- Step 4: Link to diseases → `/link/disease/{drug_id}`
+- Step 5: Fetch pathway/disease names for human-readable output
+- Processes up to 3 matching drug IDs
+
+**Relevance Scoring:**
+- Disease links: 0.6 (direct disease association)
+- Pathway info: 0.55 (indirect mechanism evidence)
+
+**Key Features:**
+- Custom plain-text/flat-file parser (KEGG does not return JSON)
+- Multi-step data linking (drug → pathway → disease)
+- Disease name normalization via `_normalize_disease_name()`
+- Async handling of synchronous text API
+
+---
+
+#### 11. UniProt Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/uniprot_agent.py` |
+| **Data Source** | UniProt (Universal Protein Resource) |
+| **API** | `https://rest.uniprot.org/uniprotkb/search` |
+| **Max Results** | 20 proteins (configurable) |
+| **Rate Limit** | `UNIPROT_RATE_LIMIT` |
+| **Evidence Type** | `protein_target` |
+
+**Purpose:** Fetches protein target data and disease associations from the world's most comprehensive protein database. Links drug targets to diseases via protein function annotations.
+
+**How It Works:**
+- Searches UniProt by drug name with field selection (accession, protein name, gene names, organism, disease comments, function, pathway)
+- Dual-fallback search: quoted query first, unquoted if that fails
+- Processes two comment types:
+  1. **DISEASE** comments → extracts disease associations (relevance: 0.65)
+  2. **FUNCTION** comments → extracts protein function (relevance: 0.55)
+
+**Key Features:**
+- Handles UniProt API field deprecation gracefully
+- Nested structure parsing for disease/function annotations
+- Each disease comment creates a separate EvidenceItem for downstream scoring
+
+---
+
+#### 12. Orange Book Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/orange_book_agent.py` |
+| **Data Source** | FDA Orange Book (via OpenFDA drugsfda API) |
+| **API** | `https://api.fda.gov/drug/drugsfda.json` |
+| **Max Results** | 20 applications (configurable) |
+| **Rate Limit** | `ORANGE_BOOK_RATE_LIMIT` |
+| **Evidence Type** | `regulatory` |
+
+**Purpose:** Retrieves FDA drug application records, patent listings, and exclusivity data from the Orange Book. Critical for understanding the regulatory landscape — which indications are already approved, which patents protect them, and when exclusivity expires.
+
+**How It Works:**
+- Queries OpenFDA drugsfda endpoint by brand/generic name
+- Parses at the submission level (ORIG, SUPPL) within each application
+- Extracts: submission type, approval status, date, active ingredients, TE codes
+- Enriches with exclusivity data
+
+**Relevance Scoring:**
+- Base: 0.5
+- Approval boost: +0.25 (APPROVED), +0.15 (TENTATIVE)
+- Original application boost: +0.15 (ORIG vs SUPPL)
+- Recency: +0.1 (≤2 years), +0.05 (≤5 years)
+
+**Key Features:**
+- Submission-level granularity (not just application-level)
+- Therapeutic Equivalence (TE) code extraction
+- Application document type filtering
+- Exclusivity period identification
+
+---
+
+### TIER 4 — Nomenclature, Global Health & Market Agents
+
+Tier 4 agents provide drug normalization, WHO essential medicines status, comprehensive pharmacological data, and free epidemiology-based market intelligence. They round out the evidence base with global health context and commercial viability data.
+
+#### 13. RxNorm Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/rxnorm_agent.py` |
+| **Data Source** | NLM RxNorm |
+| **API** | 6 REST endpoints under `https://rxnav.nlm.nih.gov/REST/` |
+| **Max Results** | 5 per category (properties, related, interactions, classes) |
+| **Rate Limit** | `RXNORM_RATE_LIMIT` |
+| **Evidence Type** | `drug_info` |
+
+**Purpose:** Provides drug normalization (standard naming via RxCUI), formulation variants, drug-drug interactions with severity, and therapeutic classification. Essential for understanding a drug's identity across different naming systems and its interaction profile.
+
+**How It Works:**
+- Step 1: Resolve drug name → RxCUI (Concept Unique Identifier), with approximate matching fallback
+- Step 2: Query 4 categories in parallel:
+  1. **Properties** — standard name, TTY, synonyms (relevance: 0.8)
+  2. **Related drugs** — formulations, brand variants (relevance: 0.6, limit 5)
+  3. **Interactions** — drug-drug interactions with severity (relevance: 0.7, limit 5)
+  4. **Drug classes** — therapeutic classification (relevance: 0.7, limit 5)
+
+**Key Features:**
+- 5-category parallel queries for speed
+- Interaction severity handling (critical, serious, moderate)
+- Drug class → indication mapping
+- Fallback to approximate term matching if exact lookup fails
+
+---
+
+#### 14. WHO Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/who_agent.py` |
+| **Data Source** | WHO Essential Medicines List (curated) + disease burden estimates |
+| **API** | Local (no external API calls) |
+| **Max Results** | 20+ entries |
+| **Rate Limit** | `WHO_RATE_LIMIT` |
+| **Evidence Type** | `global_health` |
+
+**Purpose:** Checks whether a drug is on the WHO Essential Medicines List (EML) and provides global disease burden data. EML status signals global health significance and can influence regulatory strategy (especially for LMIC markets).
+
+**How It Works:**
+- Checks 3 curated local dictionaries:
+  1. **Essential Medicines** — 15 drugs with EML section, category, formulations, core/complementary status
+  2. **Disease Burden** — 7 disease categories with prevalence, mortality, DALYs, trends
+  3. **Similar Medicines** — category-based matches for related EML drugs
+- Direct and partial name matching
+
+**Relevance Scoring:**
+- Essential medicine: 0.9 (highest — WHO-endorsed)
+- Disease burden: 0.75 (global significance)
+- Similar medicines: 0.5 (related context)
+
+**Disease Burden Profiles:**
+
+| Category | Prevalence | Deaths/Year | DALYs | Trend |
+|----------|-----------|-------------|-------|-------|
+| Diabetes | 537M | 6.7M | 67.9M | Increasing |
+| Cardiovascular | 523M | 17.9M | 393M | Stable |
+| Cancer | 19.3M new/yr | 10M | 250M | Increasing |
+| Respiratory | 545M | 4M | 98.3M | Stable |
+| Mental Health | 970M | 0.15M | 125.3M | Increasing |
+| Infectious | 1.7B | 13.7M | 486M | Decreasing |
+| Neurological | 276M | 6.8M | 92.5M | Increasing |
+
+---
+
+#### 15. DrugBank Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/drugbank_agent.py` |
+| **Data Source** | DrugBank API (optional key) + curated fallback |
+| **API** | `https://api.drugbank.com/v1/drugs` |
+| **Max Results** | 10+ evidence items per drug |
+| **Rate Limit** | `DRUGBANK_RATE_LIMIT` |
+| **Evidence Type** | `drug_info` |
+
+**Purpose:** Provides comprehensive pharmacological data — drug type, mechanism of action, targets, known indications, half-life, bioavailability, toxicity profile, and drug categories. The richest single-agent pharmacology source.
+
+**How It Works:**
+- If DrugBank API key available: queries `/drugs` endpoint
+- Falls back to curated data for 11 common drugs (metformin, aspirin, atorvastatin, omeprazole, lisinopril, gabapentin, sildenafil, doxycycline, ibuprofen, naproxen, acetaminophen)
+- Generates 5 evidence types per drug:
+  1. Drug info overview (relevance: 0.85)
+  2. Drug targets with mechanisms (relevance: 0.8, limit 5)
+  3. Known indications (relevance: 0.9 — highest, each separate)
+  4. Drug categories (relevance: 0.7)
+  5. Toxicity/safety profile (relevance: 0.75)
+
+**Key Features:**
+- Optional API key with graceful fallback to curated data
+- 11-drug curated database with full pharmacological profiles (DrugBank ID, CAS, groups, categories, targets, indications, mechanism, half-life, bioavailability, toxicity)
+- Target mechanism extraction for repurposing insight
+
+---
+
+#### 16. Market Data Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/market_data_agent.py` |
+| **Data Source** | WHO GHO + Wikidata SPARQL + Europe PMC |
+| **API** | 3 public endpoints (all free, no key required) |
+| **Max Results** | N/A (aggregated market data per indication) |
+| **Rate Limit** | None (public APIs) |
+| **Evidence Type** | `market_data` |
+
+**Purpose:** Aggregates free epidemiology data from 3 public sources to estimate market size, patient populations, and disease burden — without requiring expensive market research subscriptions like IQVIA or GlobalData.
+
+**How It Works:**
+- Maps 20+ indication names to ICD-10 codes and Wikidata entity IDs
+- Queries 3 sources in parallel:
+  1. **WHO Global Health Observatory** — global DALYs by ICD-10 code
+  2. **Wikidata SPARQL** — prevalence rate, incidence rate, affected population
+  3. **Europe PMC** — regex extracts "X million patients" patterns from abstracts
+- Combines sources into unified market estimate
+
+**Market Size Estimation:**
+- Formula: `patient_population_millions × 0.003` (conservative heuristic → billions USD)
+- Data quality scoring: 2+ sources = "high", 1 = "medium", 0 = "low"
+
+**Output Fields:**
+- `patient_population_millions`, `prevalence_rate`, `dalys_millions`
+- `estimated_market_size_billions`, `data_quality`
+
+**Key Features:**
+- 3-source convergence for reliable epidemiology
+- ICD-10 and Wikidata entity ID mapping (20+ indications)
+- Regex pattern extraction for literature-derived statistics
+- In-memory caching with batch support
+- **Completely free** — no paid API subscriptions required
+
+---
+
+### TIER 5 — EY Pipeline Wrappers (Unified Brain)
+
+Tier 5 agents are **adapter wrappers** that bridge the gap between chat worker agents and the LangGraph pipeline. They implement the `BaseAgent` interface by delegating to existing chat workers, enabling those capabilities to run alongside the 15 core agents in the unified 18-agent pipeline. This is the architectural key to the **"one brain" design** — both Search and Chat share the same agent execution.
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                 Unified Brain — Pipeline Wrappers                │
+│                                                                  │
+│   Chat Worker Agent          Pipeline Wrapper          Pipeline  │
+│   ┌──────────────┐       ┌──────────────────┐     ┌──────────┐ │
+│   │MarketAnalyzer│──────▶│IQVIAPipelineAgent│────▶│LangGraph │ │
+│   └──────────────┘       └──────────────────┘     │ 18-Agent │ │
+│   ┌──────────────┐       ┌──────────────────┐     │ Workflow │ │
+│   │  EXIMAgent   │──────▶│EXIMPipelineAgent │────▶│          │ │
+│   └──────────────┘       └──────────────────┘     │          │ │
+│   ┌──────────────┐       ┌──────────────────┐     │          │ │
+│   │WebIntelAgent │──────▶│WebIntelPipeline  │────▶│          │ │
+│   └──────────────┘       └──────────────────┘     └──────────┘ │
+│                                                                  │
+│   Pattern: Adapter Design Pattern                                │
+│   Input:  Chat worker output (tables, summaries)                 │
+│   Output: List[EvidenceItem] (standardized for scoring)          │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 17. IQVIA Pipeline Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/iqvia_pipeline_agent.py` |
+| **Wraps** | `MarketAnalyzer` from `app.market.market_analyzer` |
+| **Evidence Type** | `market_data` |
+| **Relevance Score** | Fixed 0.6 |
+
+**Purpose:** Scans 14 major therapeutic areas for market size, CAGR, unmet need, and patient population data. Converts market analysis into EvidenceItems so market intelligence feeds into the 4D scoring pipeline.
+
+**14 Therapeutic Areas Scanned:**
+Type 2 Diabetes, Cancer, Alzheimer's Disease, Cardiovascular Disease, Obesity, NASH, Chronic Pain, Depression, Rheumatoid Arthritis, Parkinson's Disease, Asthma, COPD, Multiple Sclerosis, Psoriasis
+
+**How It Works:**
+- Iterates all 14 indications regardless of drug input
+- Calls `market_analyzer.analyze_market(indication, drug_name)` for each
+- Filters: only includes indications with `estimated_market_size_usd > 0`
+- Creates EvidenceItem per indication with formatted summary:
+  `"Market: $XB, CAGR: Y%, Unmet Need Score: Z/100"`
+
+---
+
+#### 18. EXIM Pipeline Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/exim_pipeline_agent.py` |
+| **Wraps** | `EXIMAgent` from `app.agents.exim_agent` |
+| **Evidence Type** | `market_data` |
+| **Relevance Score** | 0.5–0.6 |
+
+**Purpose:** Converts import/export pharmaceutical trade data into EvidenceItems for pipeline scoring. Provides supply chain context: trade volumes, top exporters/importers, YoY growth, and strategic sourcing insights.
+
+**How It Works:**
+- Delegates to `exim.get_trade_data(drug_name)`
+- Validates: returns empty if molecule = "Unknown"
+- Creates 3+ EvidenceItems from single trade record:
+  1. Overall trade profile (global volume, value, CAGR, trend)
+  2. Individual insight items (up to 5+ strategic observations)
+  3. Top exporter items (up to 3 countries)
+
+---
+
+#### 19. Web Intelligence Pipeline Agent
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/web_intelligence_pipeline_agent.py` |
+| **Wraps** | `WebIntelligenceAgent` from `app.agents.web_intelligence_agent` |
+| **Evidence Type** | `clinical_guideline`, `literature`, `real_world_evidence`, `regulatory_news` |
+| **Relevance Score** | 0.7 (high credibility) / 0.5 (other) |
+
+**Purpose:** Converts web search results — clinical guidelines, publications, real-world evidence (RWE), and regulatory news — into EvidenceItems for pipeline scoring.
+
+**Source Type → Evidence Type Mapping:**
+
+| Web Source Type | Evidence Type | Example |
+|-----------------|---------------|---------|
+| Guideline | `clinical_guideline` | NCCN Clinical Guidelines 2025 |
+| Publication | `literature` | Lancet systematic review |
+| RWE | `real_world_evidence` | Real-world study (n=45,000) |
+| News | `regulatory_news` | FDA approval announcement |
+
+---
+
+### Chat Orchestration Layer
+
+The chat layer sits above the pipeline and provides conversational AI capabilities. These agents are **not part of the 18-agent pipeline** — they are invoked by the Master Agent to handle specific chat intents.
+
+#### Master Agent (Conversation Orchestrator)
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/master_agent.py` (~1,013 lines) |
+| **Role** | Central orchestrator for all chat interactions |
+| **LLM** | Gemini (with rule-based fallback) |
+
+**Purpose:** The brain of the conversational interface. Interprets every user message, classifies intent, extracts entities, routes to the appropriate worker agents, caches pipeline results, and synthesizes rich responses with tables, charts, and follow-up suggestions.
+
+**Intent Classification (10 intents):**
+
+| Intent | Trigger | Routed To |
+|--------|---------|-----------|
+| `drug_analysis` | "Analyze metformin", "What can X treat?" | Full 18-agent pipeline |
+| `report_generation` | "Generate report for X" | Pipeline → PDF → Archive |
+| `market_query` | "Market size for diabetes drugs" | IQVIA Insights (MarketAnalyzer) |
+| `patent_lookup` | "Patent landscape for X" | Patent Agent + Orange Book |
+| `exim_data` | "Import data for metformin" | EXIM Trade Agent |
+| `clinical_trials` | "Active trials for X" | Clinical Trials Agent |
+| `web_search` | "Latest guidelines for X" | Web Intelligence Agent |
+| `file_summary` | "Summarize uploaded document" | Internal Knowledge (ChromaDB RAG) |
+| `comparison` | "Compare metformin vs semaglutide" | Multi-drug pipeline execution |
+| `general_question` | "What is drug repurposing?" | Direct LLM response |
+
+**8 Worker Agent Runners:**
+
+| Runner | Method | Output |
+|--------|--------|--------|
+| Drug Pipeline | `_run_drug_pipeline()` | Top 10 opportunities table + bar chart + decision rules |
+| Market Analysis | `_run_market_agent()` | Market overview table + dual-axis chart |
+| EXIM Trade | `_run_exim_agent()` | Exporter/importer tables + bar chart |
+| Patent Landscape | `_run_patent_agent()` | Patent tables + FTO analysis + expiry data |
+| Clinical Trials | `_run_clinical_trials_agent()` | Trials table (phase, status, indication) |
+| Web Intelligence | `_run_web_agent()` | Web results table + source links |
+| Internal Knowledge | `_run_internal_agent()` | ChromaDB vector search results |
+| Report Generator | `_run_report_agent()` | PDF + Excel generation → archive → download URL |
+
+**Key Features:**
+- **Pipeline Result Cache:** 30-minute TTL, max 20 entries — reuses pipeline results within conversations
+- **LLM-First, Rules-Fallback:** Uses Gemini for intent classification, falls back to keyword-based rules if LLM unavailable
+- **Smart Drug Extraction:** Scans full conversation history for drug name mentions
+- **Decision Rules Integration:** Applies pharma heuristics (whitespace detection, biosimilar windows, geographic arbitrage)
+- **Multi-Format Export:** Report generation produces both PDF and Excel, auto-archived
+
+#### EXIM Trade Agent (Chat Worker)
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/exim_agent.py` |
+| **Data Source** | Curated mock data (based on UN Comtrade / Indian DGFT patterns) |
+| **Drug Coverage** | 8 drugs: metformin, atorvastatin, ibuprofen, sildenafil, adalimumab, semaglutide, aspirin + default |
+
+**Purpose:** Provides pharmaceutical import/export trade analysis for chat responses. Returns formatted tables of top exporters/importers, trade volumes, YoY growth rates, and strategic sourcing insights.
+
+**Output includes:** Exporter table, importer table, market share bar chart, markdown summary with key insights, 5-year CAGR, and trend narrative.
+
+#### Web Intelligence Agent (Chat Worker)
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/web_intelligence_agent.py` |
+| **Data Source** | 40+ pre-curated web results organized by topic |
+| **Topics** | Oncology, Diabetes, Cardiovascular, Alzheimer's, Respiratory, Biosimilar, Patent |
+
+**Purpose:** Provides web search results for chat responses — clinical guidelines, publications, real-world evidence, and regulatory news. Uses topic-based keyword matching to route queries to relevant curated results.
+
+**Output includes:** Results table (title, source type, date, credibility), markdown summary with linked sources, top 6 results per query.
+
+#### File Upload Agent (Chat Worker)
+
+| Property | Value |
+|----------|-------|
+| **File** | `backend/app/agents/file_upload_agent.py` |
+| **Data Source** | User-uploaded PDFs → ChromaDB vector store |
+
+**Purpose:** Handles PDF uploads from the chat interface. Chunks documents, generates embeddings, indexes in ChromaDB, and enables semantic search for context-aware Q&A over uploaded files.
+
+---
 
 ### Agent Execution Flow
 
@@ -504,19 +1263,37 @@ All agents inherit from `BaseAgent` abstract class:
 │                                                                  │
 │   asyncio.gather() executes all 18 agents concurrently:         │
 │                                                                  │
-│   ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐      │
-│   │Lit. │ │Clin.│ │Bio. │ │Pat. │ │FDA  │ │OT   │ │S.Sch│      │
-│   └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘      │
-│      │       │       │       │       │       │       │          │
-│   ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐      │
-│   │Daily│ │KEGG │ │Uni  │ │O.Bk │ │Rx   │ │WHO  │ │D.Bk │      │
-│   └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘      │
-│      │       │       │       │       │       │       │          │
-│   ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐                               │
-│   │Mkt  │ │IQVIA│ │EXIM │ │W.Int│  ← EY Pipeline Wrappers       │
-│   └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘                               │
-│      │       │       │       │                                   │
-│      └───────┴───────┴───────┴───────────────────────┘          │
+│   TIER 1 — Core Evidence                                        │
+│   ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐                      │
+│   │Lit. │ │Clin.│ │Bio. │ │Pat. │ │Intl.│                      │
+│   │PubMd│ │Trls │ │ChEMB│ │USPTO│ │R&D  │                      │
+│   └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘                      │
+│      │       │       │       │       │                          │
+│   TIER 2 — Regulatory & Targets                                 │
+│   ┌─────┐ ┌─────┐ ┌─────┐                                      │
+│   │Open │ │Open │ │Sem. │                                      │
+│   │FDA  │ │Trgt │ │Schol│                                      │
+│   └──┬──┘ └──┬──┘ └──┬──┘                                      │
+│      │       │       │                                          │
+│   TIER 3 — Drug Info & Pathways                                 │
+│   ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐                              │
+│   │Daily│ │KEGG │ │Uni  │ │Orng │                              │
+│   │Med  │ │Path │ │Prot │ │Book │                              │
+│   └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘                              │
+│      │       │       │       │                                  │
+│   TIER 4 — Nomenclature & Market                                │
+│   ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐                              │
+│   │Rx   │ │WHO  │ │Drug │ │Mkt  │                              │
+│   │Norm │ │EML  │ │Bank │ │Data │                              │
+│   └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘                              │
+│      │       │       │       │                                  │
+│   TIER 5 — EY Pipeline Wrappers                                 │
+│   ┌─────┐ ┌─────┐ ┌─────┐                                      │
+│   │IQVIA│ │EXIM │ │Web  │  ← Adapts chat workers → BaseAgent   │
+│   │Pipe │ │Pipe │ │Intel│                                      │
+│   └──┬──┘ └──┬──┘ └──┬──┘                                      │
+│      │       │       │                                          │
+│      └───────┴───────┴──────────────────────────────┘           │
 │                              │                                   │
 │                              ▼                                   │
 │                    ┌─────────────────┐                          │
@@ -526,8 +1303,23 @@ All agents inherit from `BaseAgent` abstract class:
 │                    └─────────────────┘                          │
 │                                                                  │
 │   Total execution time: 20-40 seconds (vs 120+ sequential)      │
+│   All agents fail gracefully — partial results always returned   │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+### Agent → EY Worker Group Mapping
+
+The frontend displays 18 agents organized into **7 EY Worker Agent Groups** (collapsible to show individual sources):
+
+| EY Worker Group | Pipeline Agents | Chat Worker | Combined Output |
+|-----------------|----------------|-------------|-----------------|
+| **IQVIA Insights** | Market Data (#16), IQVIA Pipeline (#17) | MarketAnalyzer | Market size, CAGR, unmet need, patient populations |
+| **EXIM Trade** | EXIM Pipeline (#18) | EXIMAgent | Trade volumes, exporters/importers, YoY growth, insights |
+| **Patent Landscape** | Patent (#4), Orange Book (#12) | — | Patent filings, expiry, FTO risk, exclusivity, competitive filers |
+| **Clinical Trials** | Clinical Trials (#2), OpenFDA (#6), DailyMed (#9), RxNorm (#13) | — | Active trials, phases, adverse events, drug labels, interactions |
+| **Internal Knowledge** | Internal (#5) | File Upload Agent | Proprietary R&D data, uploaded PDF search, document Q&A |
+| **Web Intelligence** | Literature (#1), Semantic Scholar (#8), Web Intel Pipeline (#19) | WebIntelligenceAgent | Publications, citations, guidelines, RWE, news |
+| **Report Generator** | — | Report Agent | Dark-theme PDF, 4-sheet Excel, auto-archived |
 
 ---
 

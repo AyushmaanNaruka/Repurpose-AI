@@ -207,6 +207,22 @@ export const useAppStore = create(
             integrationsLoading: false,
             integrationsError: null,
           }),
+
+        clearAllData: () =>
+          set({
+            searchHistory: [],
+            savedOpportunities: [],
+            searchResults: null,
+            isSearching: false,
+            searchError: null,
+            sessionId: null,
+            drugName: '',
+            chatMessages: [],
+            isChatOpen: false,
+            activeTab: 'opportunities',
+            selectedIndication: null,
+            cacheStats: null,
+          }),
       }),
       {
         name: 'repurpose-ai-storage',

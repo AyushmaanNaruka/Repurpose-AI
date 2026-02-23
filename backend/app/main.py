@@ -182,7 +182,7 @@ async def health_check():
 
 
 # API Routes
-from app.api.routes import search, chat, export, knowledge, auth, market, integrations, files, reports, drug_info, compare
+from app.api.routes import search, chat, export, knowledge, auth, market, integrations, files, reports, drug_info, compare, data
 from app.api.websocket import websocket_endpoint
 
 # Include routers
@@ -197,6 +197,7 @@ app.include_router(integrations.router, prefix="/api", tags=["Integrations"])
 app.include_router(reports.router, prefix="/api", tags=["Reports"])
 app.include_router(drug_info.router, prefix="/api", tags=["Drug Info"])
 app.include_router(compare.router, prefix="/api", tags=["Compare"])
+app.include_router(data.router, prefix="/api", tags=["Data Management"])
 
 
 # WebSocket endpoint for real-time agent progress updates
