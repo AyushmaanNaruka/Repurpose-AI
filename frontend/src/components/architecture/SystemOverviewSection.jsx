@@ -71,7 +71,7 @@ const PERSISTENCE_NODES = [
 const MOBILE_LAYERS = [
   { title: 'User Interface', desc: 'Two entry points: Chat (conversational AI) and Search (drug pipeline)', icon: User, color: '#94A3B8' },
   { title: 'Orchestrators', desc: 'Master Agent classifies intent; LangGraph runs 8-node directed acyclic graph', icon: Brain, color: '#A78BFA' },
-  { title: 'Unified Brain', desc: '18 agents execute in parallel across 7 EY Worker Groups via asyncio.gather()', icon: Cpu, color: '#FFE600', highlight: true },
+  { title: 'Unified Brain', desc: '18 agents query 21 data sources in parallel across 7 Worker Groups via asyncio.gather()', icon: Cpu, color: '#FFE600', highlight: true },
   { title: '4D Scoring Engine', desc: 'Base composite scoring, refinement (+/-20), and LLM synthesis via Gemini', icon: BarChart3, color: '#FBBF24' },
   { title: 'Output & Persistence', desc: 'Rich chat responses, PDF/Excel reports — auto-archived to filesystem', icon: FileDown, color: '#00D4AA' },
 ];
@@ -148,7 +148,7 @@ const SystemOverviewSection = () => {
       >
         <h2 className="text-2xl font-bold text-text-primary mb-2">Complete System Overview</h2>
         <p className="text-text-secondary">
-          Two entry points converging on a unified 18-agent brain with 4D scoring and multi-format output
+          Two entry points converging on a unified 18-agent brain querying 21 data sources, with 4D scoring and multi-format output
         </p>
       </motion.div>
 
@@ -381,7 +381,7 @@ const SystemOverviewSection = () => {
                 </div>
               </motion.div>
               <p className="text-base font-bold text-brand-yellow mt-2">Unified Brain</p>
-              <p className="text-xs text-text-muted">18 Agents &middot; asyncio.gather()</p>
+              <p className="text-xs text-text-muted">18 Agents &middot; 21 Sources &middot; asyncio.gather()</p>
             </motion.div>
           </div>
 
@@ -439,7 +439,7 @@ const SystemOverviewSection = () => {
                   />
                 ))}
               </div>
-              <span>18 agents querying in parallel</span>
+              <span>18 agents querying 21 data sources in parallel</span>
             </div>
           </motion.div>
 

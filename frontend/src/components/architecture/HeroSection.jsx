@@ -96,8 +96,8 @@ const HeroSection = () => {
           transition={{ duration: 0.5, delay: 0.3 }}
           className="text-text-secondary text-lg max-w-2xl mx-auto mb-10"
         >
-          Multi-agent AI pipeline that searches biomedical databases in parallel,
-          scores opportunities across 4 dimensions, and synthesizes actionable insights.
+          18 AI agents query 21 biomedical data sources in parallel,
+          score opportunities across 4 dimensions, and synthesize actionable insights.
         </motion.p>
 
         {/* Stats */}

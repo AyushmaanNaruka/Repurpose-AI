@@ -1,323 +1,456 @@
-import React, { useState, useMemo, useCallback } from 'react';
-import { motion } from 'framer-motion';
-import { cn } from '../../utils/helpers';
+import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { Network } from 'lucide-react';
 import Card from '../common/Card';
-
-const COLORS = {
-  drug: '#FFE600',
-  indication: '#00D4AA',
-  evidence: '#64748B',
-  edge: '#243044',
-  edgeActive: '#00D4AA',
-  bg: '#0a0f1a',
-};
-
-const SOURCE_COLORS = {
-  'clinical_trial': '#00B4D8',
-  'patent': '#FBBF24',
-  'scientific_literature': '#8B5CF6',
-  'web': '#10B981',
-  'iqvia': '#F472B6',
-  'exim': '#FB923C',
-  'internal': '#94A3B8',
-  'default': '#64748B',
-};
+import GraphCanvas from './graph/GraphCanvas';
+import GraphControls from './graph/GraphControls';
+import GraphFilters from './graph/GraphFilters';
+import GraphStats from './graph/GraphStats';
+import GraphNodeDetail from './graph/GraphNodeDetail';
+import GraphLegend from './graph/GraphLegend';
+import {
+  buildGraphData,
+  computeGraphStats,
+  computeHighlights,
+  getConfidenceColor,
+} from './graph/graphUtils';
 
 const EvidenceGraph = ({ drugName = 'Drug', opportunities = [], allEvidence = [] }) => {
+  // ─── State ───
   const [selectedNode, setSelectedNode] = useState(null);
   const [hoveredNode, setHoveredNode] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeSourceTypes, setActiveSourceTypes] = useState(new Set(['all']));
+  const [scoreRange, setScoreRange] = useState([0, 100]);
+  const [colorMode, setColorMode] = useState('byScore');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [detailNode, setDetailNode] = useState(null);
+  const [contextMenu, setContextMenu] = useState(null);
+  const [pinnedNodes, setPinnedNodes] = useState(new Set());
+  const [hiddenNodes, setHiddenNodes] = useState(new Set());
 
-  const width = 700;
-  const height = 500;
-  const cx = width / 2;
-  const cy = height / 2;
+  // ─── Refs ───
+  const containerRef = useRef(null);
+  const canvasContainerRef = useRef(null);
+  const fgRef = useRef(null);
 
-  // Build graph data
+  // ─── Filters ───
+  const filters = useMemo(() => ({
+    searchQuery,
+    activeSourceTypes,
+    scoreRange,
+    minEvidenceCount: 0,
+  }), [searchQuery, activeSourceTypes, scoreRange]);
+
+  // ─── Graph Data ───
   const graphData = useMemo(() => {
-    const topOpps = opportunities.slice(0, 8);
-    const indicationRadius = Math.min(width, height) * 0.3;
-    const evidenceRadius = Math.min(width, height) * 0.44;
+    const data = buildGraphData(drugName, opportunities, allEvidence, filters);
+    // Remove hidden nodes
+    if (hiddenNodes.size > 0) {
+      data.nodes = data.nodes.filter(n => !hiddenNodes.has(n.id));
+      const nodeIds = new Set(data.nodes.map(n => n.id));
+      data.links = data.links.filter(l => {
+        const sId = l.source?.id || l.source;
+        const tId = l.target?.id || l.target;
+        return nodeIds.has(sId) && nodeIds.has(tId);
+      });
+    }
+    return data;
+  }, [drugName, opportunities, allEvidence, filters, hiddenNodes]);
 
-    // Drug center node
-    const drugNode = { id: 'drug', label: drugName, x: cx, y: cy, type: 'drug', size: 28 };
+  // ─── Stats ───
+  const stats = useMemo(() => computeGraphStats(graphData), [graphData]);
 
-    // Indication nodes in a circle
-    const indicationNodes = topOpps.map((opp, i) => {
-      const angle = (2 * Math.PI * i) / topOpps.length - Math.PI / 2;
-      const score = opp.composite_score?.overall_score || opp.confidence_score || 50;
-      const size = 10 + (score / 100) * 16;
-      return {
-        id: `ind-${i}`,
-        label: opp.indication,
-        x: cx + Math.cos(angle) * indicationRadius,
-        y: cy + Math.sin(angle) * indicationRadius,
-        type: 'indication',
-        size,
-        score,
-        evidenceCount: opp.evidence_count || 0,
-        angle,
-      };
+  // ─── Highlights ───
+  const { highlightNodes, highlightLinks } = useMemo(
+    () => computeHighlights(selectedNode, graphData),
+    [selectedNode, graphData]
+  );
+
+  // ─── Node counts for legend ───
+  const nodeTypeCounts = useMemo(() => ({
+    drug: 1,
+    indication: graphData.nodes.filter(n => n.type === 'indication').length,
+    evidence: graphData.nodes.filter(n => n.type === 'evidence').length,
+  }), [graphData]);
+
+  // ─── Total nodes for filter display ───
+  const totalNodeCount = useMemo(() => {
+    return 1 + opportunities.length; // rough total
+  }, [opportunities]);
+
+  // ─── Handlers ───
+  const handleNodeClick = useCallback((node) => {
+    if (!node) return;
+    setContextMenu(null);
+
+    if (node.type === 'drug') {
+      setSelectedNode(null);
+      setDetailNode(null);
+      return;
+    }
+
+    // Toggle selection
+    if (selectedNode === node.id) {
+      setSelectedNode(null);
+      setDetailNode(null);
+    } else {
+      setSelectedNode(node.id);
+      setDetailNode(node);
+
+      // If clicking evidence, also highlight parent indication
+      if (node.type === 'evidence' && node.indicationNodeId) {
+        setSelectedNode(node.indicationNodeId);
+        // Find parent indication node for detail
+        const parentNode = graphData.nodes.find(n => n.id === node.indicationNodeId);
+        if (parentNode) {
+          setDetailNode(node); // show evidence detail
+        }
+      }
+    }
+  }, [selectedNode, graphData]);
+
+  const handleNodeHover = useCallback((node) => {
+    setHoveredNode(node?.id || null);
+    // Change cursor
+    if (canvasContainerRef.current) {
+      const canvas = canvasContainerRef.current.querySelector('canvas');
+      if (canvas) canvas.style.cursor = node ? 'pointer' : 'grab';
+    }
+  }, []);
+
+  const handleBackgroundClick = useCallback(() => {
+    setSelectedNode(null);
+    setDetailNode(null);
+    setContextMenu(null);
+  }, []);
+
+  const handleNodeRightClick = useCallback((node, event) => {
+    if (!node || node.type === 'drug') return;
+    event.preventDefault();
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      node,
+    });
+  }, []);
+
+  const handleToggleSource = useCallback((sourceKey) => {
+    setActiveSourceTypes(prev => {
+      const next = new Set(prev);
+      if (sourceKey === 'all') {
+        return new Set(['all']);
+      }
+      next.delete('all');
+      if (next.has(sourceKey)) {
+        next.delete(sourceKey);
+      } else {
+        next.add(sourceKey);
+      }
+      if (next.size === 0) return new Set(['all']);
+      return next;
+    });
+  }, []);
+
+  const handleCloseDetail = useCallback(() => {
+    setDetailNode(null);
+    setSelectedNode(null);
+  }, []);
+
+  // ─── Context Menu Actions ───
+  const handlePinNode = useCallback((node) => {
+    if (!node || !fgRef.current) return;
+    setPinnedNodes(prev => {
+      const next = new Set(prev);
+      if (next.has(node.id)) {
+        next.delete(node.id);
+        // Unpin
+        node.fx = undefined;
+        node.fy = undefined;
+      } else {
+        next.add(node.id);
+        node.fx = node.x;
+        node.fy = node.y;
+      }
+      return next;
+    });
+    setContextMenu(null);
+  }, []);
+
+  const handleFocusNeighbors = useCallback((node) => {
+    if (!node || !fgRef.current) return;
+    // Find neighbor nodes
+    const neighborIds = new Set();
+    neighborIds.add(node.id);
+    graphData.links.forEach(link => {
+      const sId = link.source?.id || link.source;
+      const tId = link.target?.id || link.target;
+      if (sId === node.id) neighborIds.add(tId);
+      if (tId === node.id) neighborIds.add(sId);
     });
 
-    // Group evidence by source type per indication
-    const evidenceNodes = [];
-    const evidenceEdges = [];
-    let evidenceIdx = 0;
+    // Get bounding box of neighbors
+    const neighbors = graphData.nodes.filter(n => neighborIds.has(n.id));
+    if (neighbors.length === 0) return;
 
-    topOpps.forEach((opp, oppIdx) => {
-      const indEvidence = allEvidence.filter(
-        e => e.indication?.toLowerCase() === opp.indication?.toLowerCase()
-      );
+    const minX = Math.min(...neighbors.map(n => n.x));
+    const maxX = Math.max(...neighbors.map(n => n.x));
+    const minY = Math.min(...neighbors.map(n => n.y));
+    const maxY = Math.max(...neighbors.map(n => n.y));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
 
-      // Group by source
-      const sourceGroups = {};
-      indEvidence.forEach(e => {
-        const src = e.source?.toLowerCase().replace(/\s+/g, '_') || 'default';
-        if (!sourceGroups[src]) sourceGroups[src] = [];
-        sourceGroups[src].push(e);
-      });
+    fgRef.current.centerAt(cx, cy, 600);
+    setTimeout(() => {
+      fgRef.current.zoom(3, 600);
+    }, 200);
 
-      const groupKeys = Object.keys(sourceGroups);
-      const indAngle = indicationNodes[oppIdx].angle;
-
-      groupKeys.forEach((src, srcIdx) => {
-        const spreadAngle = indAngle + ((srcIdx - (groupKeys.length - 1) / 2) * 0.15);
-        const evNode = {
-          id: `ev-${evidenceIdx}`,
-          label: `${src.replace(/_/g, ' ')} (${sourceGroups[src].length})`,
-          x: cx + Math.cos(spreadAngle) * evidenceRadius,
-          y: cy + Math.sin(spreadAngle) * evidenceRadius,
-          type: 'evidence',
-          size: 4 + Math.min(sourceGroups[src].length, 8),
-          source: src,
-          count: sourceGroups[src].length,
-          indicationId: `ind-${oppIdx}`,
-        };
-        evidenceNodes.push(evNode);
-        evidenceEdges.push({
-          from: `ind-${oppIdx}`,
-          to: evNode.id,
-          strength: Math.min(sourceGroups[src].length / 5, 1),
-        });
-        evidenceIdx++;
-      });
-    });
-
-    // Drug → Indication edges
-    const drugEdges = indicationNodes.map(node => ({
-      from: 'drug',
-      to: node.id,
-      strength: (node.score || 50) / 100,
-    }));
-
-    const nodes = [drugNode, ...indicationNodes, ...evidenceNodes];
-    const edges = [...drugEdges, ...evidenceEdges];
-
-    return { nodes, edges, indicationNodes, evidenceNodes };
-  }, [opportunities, allEvidence, drugName, cx, cy, width, height]);
-
-  const getNodeById = useCallback((id) => {
-    return graphData.nodes.find(n => n.id === id);
+    setSelectedNode(node.id);
+    setContextMenu(null);
   }, [graphData]);
 
-  // Determine which edges/nodes are active
-  const isNodeActive = useCallback((nodeId) => {
-    if (!selectedNode) return true;
-    if (nodeId === selectedNode) return true;
-    // If selected is an indication, show connected evidence + drug
-    return graphData.edges.some(e =>
-      (e.from === selectedNode && e.to === nodeId) ||
-      (e.to === selectedNode && e.from === nodeId)
-    );
-  }, [selectedNode, graphData.edges]);
-
-  const isEdgeActive = useCallback((edge) => {
-    if (!selectedNode) return true;
-    return edge.from === selectedNode || edge.to === selectedNode;
+  const handleHideNode = useCallback((node) => {
+    if (!node) return;
+    setHiddenNodes(prev => new Set([...prev, node.id]));
+    setContextMenu(null);
+    if (selectedNode === node.id) {
+      setSelectedNode(null);
+      setDetailNode(null);
+    }
   }, [selectedNode]);
 
-  const tooltip = hoveredNode ? getNodeById(hoveredNode) : null;
+  const handleCopyDetails = useCallback((node) => {
+    if (!node) return;
+    const text = node.type === 'indication'
+      ? `${node.name} — Score: ${Math.round(node.score || 0)}, Evidence: ${node.evidenceCount || 0}`
+      : `${node.name} — ${node.count || 0} items`;
+    navigator.clipboard.writeText(text).catch(() => {});
+    setContextMenu(null);
+  }, []);
+
+  // ─── Fullscreen ───
+  const toggleFullscreen = useCallback(() => {
+    if (!containerRef.current) return;
+    if (!document.fullscreenElement) {
+      containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const handler = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', handler);
+    return () => document.removeEventListener('fullscreenchange', handler);
+  }, []);
+
+  // ─── Export PNG ───
+  const handleExportPNG = useCallback(() => {
+    if (!canvasContainerRef.current) return;
+    const canvas = canvasContainerRef.current.querySelector('canvas');
+    if (!canvas) return;
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${drugName}_evidence_graph.png`;
+    a.click();
+  }, [drugName]);
+
+  // ─── Close context menu on outside click ───
+  useEffect(() => {
+    if (!contextMenu) return;
+    const handler = () => setContextMenu(null);
+    window.addEventListener('click', handler);
+    return () => window.removeEventListener('click', handler);
+  }, [contextMenu]);
+
+  // ─── Search auto-zoom ───
+  useEffect(() => {
+    if (!searchQuery || !fgRef.current) return;
+    const matches = graphData.nodes.filter(n =>
+      n.name?.toLowerCase().includes(searchQuery.toLowerCase()) && n.type !== 'drug'
+    );
+    if (matches.length === 1) {
+      const node = matches[0];
+      fgRef.current.centerAt(node.x, node.y, 500);
+      fgRef.current.zoom(4, 500);
+      setSelectedNode(node.id);
+      setDetailNode(node);
+    }
+  }, [searchQuery, graphData]);
 
   return (
-    <Card className="p-6">
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h3 className="text-xs font-semibold text-text-muted tracking-widest uppercase">
-            Evidence Network Graph
-          </h3>
-          <p className="text-[11px] text-text-muted mt-1">
-            Click a node to highlight connections. {opportunities.length} indications, {allEvidence.length} evidence items.
-          </p>
+    <Card className="p-0 overflow-hidden">
+      {/* Title */}
+      <div className="flex items-center justify-between px-5 py-3 border-b border-brand-border/20">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-brand-yellow/10 flex items-center justify-center">
+            <Network className="w-4 h-4 text-brand-yellow" />
+          </div>
+          <div>
+            <h3 className="text-xs font-semibold text-text-primary tracking-wide">
+              Evidence Network Graph
+            </h3>
+            <p className="text-[10px] text-text-muted mt-0.5">
+              {opportunities.length} indications &middot; {allEvidence.length} evidence items &middot; Force-directed layout
+            </p>
+          </div>
         </div>
-        {selectedNode && (
+        {hiddenNodes.size > 0 && (
           <button
-            onClick={() => setSelectedNode(null)}
-            className="text-xs text-brand-yellow hover:text-brand-yellow/80 transition-colors"
+            onClick={() => setHiddenNodes(new Set())}
+            className="text-[10px] text-brand-yellow hover:text-brand-yellow/80 transition-colors"
           >
-            Reset view
+            Show {hiddenNodes.size} hidden
           </button>
         )}
       </div>
 
-      <div className="relative overflow-hidden rounded-xl bg-brand-darker border border-brand-border/30">
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-auto"
-          style={{ maxHeight: '500px' }}
+      {/* Filters */}
+      <GraphFilters
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        activeSourceTypes={activeSourceTypes}
+        onToggleSource={handleToggleSource}
+        scoreRange={scoreRange}
+        onScoreRangeChange={setScoreRange}
+        colorMode={colorMode}
+        onColorModeChange={setColorMode}
+        visibleNodes={graphData.nodes.length}
+        totalNodes={totalNodeCount}
+      />
+
+      {/* Stats */}
+      <GraphStats stats={stats} />
+
+      {/* Graph Container */}
+      <div
+        ref={containerRef}
+        className={`relative ${isFullscreen ? 'fixed inset-0 z-50 bg-[#060912]' : ''}`}
+      >
+        <div
+          ref={canvasContainerRef}
+          className={`relative overflow-hidden ${isFullscreen ? 'w-full h-full' : 'h-[600px]'}`}
         >
-          {/* Edges */}
-          {graphData.edges.map((edge, i) => {
-            const from = getNodeById(edge.from);
-            const to = getNodeById(edge.to);
-            if (!from || !to) return null;
-            const active = isEdgeActive(edge);
-            return (
-              <motion.line
-                key={`edge-${i}`}
-                x1={from.x}
-                y1={from.y}
-                x2={to.x}
-                y2={to.y}
-                stroke={active ? COLORS.edgeActive : COLORS.edge}
-                strokeWidth={active ? 1 + edge.strength * 1.5 : 0.5}
-                strokeOpacity={active ? 0.3 + edge.strength * 0.4 : 0.08}
-                initial={{ pathLength: 0 }}
-                animate={{ pathLength: 1 }}
-                transition={{ duration: 0.8, delay: i * 0.02 }}
-              />
-            );
-          })}
-
-          {/* Evidence nodes (ring 2) */}
-          {graphData.evidenceNodes.map((node) => {
-            const active = isNodeActive(node.id);
-            const color = SOURCE_COLORS[node.source] || SOURCE_COLORS.default;
-            return (
-              <g key={node.id}>
-                <motion.circle
-                  cx={node.x}
-                  cy={node.y}
-                  r={node.size}
-                  fill={color}
-                  fillOpacity={active ? 0.6 : 0.1}
-                  stroke={color}
-                  strokeWidth={active ? 1 : 0.5}
-                  strokeOpacity={active ? 0.8 : 0.2}
-                  className="cursor-pointer"
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ duration: 0.4, delay: 0.3 }}
-                  onMouseEnter={() => setHoveredNode(node.id)}
-                  onMouseLeave={() => setHoveredNode(null)}
-                  onClick={() => setSelectedNode(selectedNode === node.id ? null : node.indicationId)}
-                />
-              </g>
-            );
-          })}
-
-          {/* Indication nodes (ring 1) */}
-          {graphData.indicationNodes.map((node) => {
-            const active = isNodeActive(node.id);
-            return (
-              <g key={node.id}>
-                <motion.circle
-                  cx={node.x}
-                  cy={node.y}
-                  r={node.size}
-                  fill={COLORS.indication}
-                  fillOpacity={active ? 0.25 : 0.05}
-                  stroke={COLORS.indication}
-                  strokeWidth={active ? 2 : 0.8}
-                  strokeOpacity={active ? 0.9 : 0.2}
-                  className="cursor-pointer"
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ type: 'spring', delay: 0.15 }}
-                  onClick={() => setSelectedNode(selectedNode === node.id ? null : node.id)}
-                  onMouseEnter={() => setHoveredNode(node.id)}
-                  onMouseLeave={() => setHoveredNode(null)}
-                />
-                {/* Label */}
-                <text
-                  x={node.x}
-                  y={node.y + node.size + 12}
-                  textAnchor="middle"
-                  className="text-[9px] font-medium fill-current"
-                  fill={active ? '#CBD5E1' : '#475569'}
-                >
-                  {node.label.length > 18 ? node.label.slice(0, 16) + '...' : node.label}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Center drug node */}
-          <motion.circle
-            cx={cx}
-            cy={cy}
-            r={28}
-            fill={COLORS.drug}
-            fillOpacity={0.15}
-            stroke={COLORS.drug}
-            strokeWidth={2.5}
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ type: 'spring', delay: 0 }}
-            className="cursor-pointer"
-            onClick={() => setSelectedNode(null)}
+          <GraphCanvas
+            graphData={graphData}
+            selectedNode={selectedNode}
+            hoveredNode={hoveredNode}
+            colorMode={colorMode}
+            highlightNodes={highlightNodes}
+            highlightLinks={highlightLinks}
+            onNodeClick={handleNodeClick}
+            onNodeHover={handleNodeHover}
+            onBackgroundClick={handleBackgroundClick}
+            onNodeRightClick={handleNodeRightClick}
+            containerRef={canvasContainerRef}
+            isFullscreen={isFullscreen}
+            fgRef={fgRef}
           />
-          <text
-            x={cx}
-            y={cy + 1}
-            textAnchor="middle"
-            dominantBaseline="middle"
-            className="text-[11px] font-bold"
-            fill={COLORS.drug}
-          >
-            {drugName.length > 12 ? drugName.slice(0, 10) + '...' : drugName}
-          </text>
-        </svg>
 
-        {/* Tooltip */}
-        {tooltip && (
-          <div
-            className="absolute pointer-events-none bg-brand-slate border border-brand-border rounded-lg px-3 py-2 shadow-lg z-10"
-            style={{
-              left: `${(tooltip.x / width) * 100}%`,
-              top: `${(tooltip.y / height) * 100 - 12}%`,
-              transform: 'translate(-50%, -100%)',
-            }}
-          >
-            <p className="text-xs font-semibold text-text-primary capitalize">{tooltip.label}</p>
-            {tooltip.score && (
-              <p className="text-[10px] text-text-muted">Score: {Math.round(tooltip.score)}</p>
-            )}
-            {tooltip.count && (
-              <p className="text-[10px] text-text-muted">{tooltip.count} evidence items</p>
-            )}
-            {tooltip.evidenceCount > 0 && (
-              <p className="text-[10px] text-text-muted">{tooltip.evidenceCount} evidence items</p>
-            )}
-          </div>
-        )}
-      </div>
+          {/* Floating Controls */}
+          <GraphControls
+            fgRef={fgRef}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={toggleFullscreen}
+            onExportPNG={handleExportPNG}
+          />
 
-      {/* Legend */}
-      <div className="flex flex-wrap items-center gap-4 mt-4">
-        <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded-full border-2" style={{ borderColor: COLORS.drug, backgroundColor: `${COLORS.drug}20` }} />
-          <span className="text-[10px] text-text-muted">Drug</span>
+          {/* Legend */}
+          <GraphLegend
+            colorMode={colorMode}
+            activeSourceTypes={activeSourceTypes}
+            onToggleSource={handleToggleSource}
+            nodeTypeCounts={nodeTypeCounts}
+          />
+
+          {/* Detail Panel */}
+          <GraphNodeDetail
+            isOpen={!!detailNode}
+            onClose={handleCloseDetail}
+            node={detailNode}
+            drugName={drugName}
+          />
+
+          {/* Hover Tooltip */}
+          {hoveredNode && !detailNode && (() => {
+            const node = graphData.nodes.find(n => n.id === hoveredNode);
+            if (!node || !fgRef.current) return null;
+            const coords = fgRef.current.graph2ScreenCoords(node.x, node.y);
+            if (!coords) return null;
+            return (
+              <div
+                className="absolute pointer-events-none z-40"
+                style={{
+                  left: coords.x,
+                  top: coords.y - 12,
+                  transform: 'translate(-50%, -100%)',
+                }}
+              >
+                <div className="bg-brand-dark/95 backdrop-blur-md border border-brand-border/40 rounded-lg px-3 py-2 shadow-xl max-w-[220px]">
+                  <p className="text-[11px] font-semibold text-text-primary leading-tight">{node.name}</p>
+                  {node.type === 'indication' && node.score && (
+                    <div className="flex items-center gap-2 mt-1">
+                      <div className="flex-1 h-1 bg-brand-slate/60 rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${node.score}%`,
+                            backgroundColor: getConfidenceColor(node.score),
+                          }}
+                        />
+                      </div>
+                      <span className="text-[10px] font-mono font-semibold text-text-primary">
+                        {Math.round(node.score)}
+                      </span>
+                    </div>
+                  )}
+                  {node.evidenceCount > 0 && (
+                    <p className="text-[9px] text-text-muted mt-0.5">{node.evidenceCount} evidence items</p>
+                  )}
+                  {node.type === 'evidence' && node.count && (
+                    <p className="text-[9px] text-text-muted mt-0.5">{node.count} items from this source</p>
+                  )}
+                  <p className="text-[8px] text-text-muted/60 mt-1">Click for details &middot; Right-click for options</p>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Context Menu */}
+          {contextMenu && (
+            <div
+              className="fixed z-50 bg-brand-dark/95 backdrop-blur-md border border-brand-border/40 rounded-lg shadow-xl overflow-hidden min-w-[160px]"
+              style={{ left: contextMenu.x, top: contextMenu.y }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                onClick={() => handlePinNode(contextMenu.node)}
+                className="w-full text-left px-3 py-2 text-[11px] text-text-secondary hover:bg-brand-slate/30 hover:text-text-primary transition-colors"
+              >
+                {pinnedNodes.has(contextMenu.node.id) ? 'Unpin Node' : 'Pin Node'}
+              </button>
+              <button
+                onClick={() => handleFocusNeighbors(contextMenu.node)}
+                className="w-full text-left px-3 py-2 text-[11px] text-text-secondary hover:bg-brand-slate/30 hover:text-text-primary transition-colors"
+              >
+                Focus Neighbors
+              </button>
+              <button
+                onClick={() => handleHideNode(contextMenu.node)}
+                className="w-full text-left px-3 py-2 text-[11px] text-text-secondary hover:bg-brand-slate/30 hover:text-text-primary transition-colors"
+              >
+                Hide Node
+              </button>
+              <div className="h-px bg-brand-border/20" />
+              <button
+                onClick={() => handleCopyDetails(contextMenu.node)}
+                className="w-full text-left px-3 py-2 text-[11px] text-text-secondary hover:bg-brand-slate/30 hover:text-text-primary transition-colors"
+              >
+                Copy Details
+              </button>
+            </div>
+          )}
         </div>
-        <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded-full border-2" style={{ borderColor: COLORS.indication, backgroundColor: `${COLORS.indication}20` }} />
-          <span className="text-[10px] text-text-muted">Indication</span>
-        </div>
-        {Object.entries(SOURCE_COLORS).filter(([k]) => k !== 'default').slice(0, 5).map(([key, color]) => (
-          <div key={key} className="flex items-center gap-1.5">
-            <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: color, opacity: 0.7 }} />
-            <span className="text-[10px] text-text-muted capitalize">{key.replace(/_/g, ' ')}</span>
-          </div>
-        ))}
       </div>
     </Card>
   );

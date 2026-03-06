@@ -1,4 +1,6 @@
-# Drug Repurposing Platform - Complete Documentation
+# Repurpose.AI — Complete Technical Documentation
+
+> **Version 3.3** · Built for EY Techathon 6.0 · Last updated: March 5, 2026
 
 ## Table of Contents
 
@@ -17,7 +19,7 @@
 13. [Frontend Architecture](#13-frontend-architecture)
 14. [UX Features](#14-ux-features)
 15. [Caching Strategy & Additional Sections](#15-21-additional-sections)
-16. [EY Techathon Semi-Final Enhancements](#22-ey-techathon-semi-final-enhancements)
+16. [EY Techathon Enhancements](#22-ey-techathon-enhancements)
 
 ---
 
@@ -25,7 +27,7 @@
 
 ### What is the Drug Repurposing Platform?
 
-**Repurpose.AI** is an AI-powered conversational pharma planning assistant that identifies new therapeutic uses for existing drugs. Built for the **EY Techathon 6.0**, it features a **Master Agent orchestrator** that interprets open-ended strategic questions, routes them to **7 specialized worker agent groups** (backed by 18 unified pipeline agents), and returns rich responses with tables, charts, and downloadable PDF/Excel reports — all within a chat-first interface with drug comparison, regulatory pathway advisory, conversation persistence, and report archival.
+**Repurpose.AI** is an AI-powered conversational pharma planning assistant that identifies new therapeutic uses for existing drugs. Built for the **EY Techathon 6.0**, it features a **Master Agent orchestrator** that interprets open-ended strategic questions, routes them to **7 specialized worker agent groups** (backed by 18 unified pipeline agents querying 21 biomedical data sources), and returns rich responses with tables, charts, and downloadable PDF/Excel reports — all within a chat-first interface with drug comparison, architecture visualization, regulatory pathway advisory, conversation persistence, and report archival.
 
 ### Key Capabilities
 
@@ -55,6 +57,7 @@
 - **Onboarding Tour**: 5-step interactive walkthrough for first-time users
 - **Notification System**: Toast notifications + persistent notification center with bell icon
 - **Evidence Graph**: Interactive SVG network visualization of drug-indication-evidence relationships
+- **Architecture Visualization**: Dedicated page with 6 animated sections showcasing system design
 - **Authentication**: JWT-based user registration and login system
 - **Dark/Light Theme**: Toggleable theme with persistent preference
 
@@ -63,7 +66,7 @@
 | Metric                   | Traditional Research | With Platform   |
 | ------------------------ | -------------------- | --------------- |
 | Time to Initial Analysis | Days to Weeks        | 15-30 seconds   |
-| Data Sources Searched    | 1-2 manually         | 18 automatically |
+| Data Sources Searched    | 1-2 manually         | 21 automatically |
 | Evidence Items Processed | Dozens               | Hundreds        |
 | Market Analysis          | Expensive consultants| Free built-in   |
 | Consistency              | Variable             | Standardized    |
@@ -88,10 +91,10 @@
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                              FRONTEND (React + Vite)                         │
-│  ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌──────┐│
-│  │  Chat  │ │Dashbrd │ │ Search │ │Results │ │History │ │Compare │ │Login ││
-│  │(deflt) │ │        │ │        │ │        │ │        │ │        │ │      ││
-│  └───┬────┘ └───┬────┘ └───┬────┘ └───┬────┘ └───┬────┘ └───┬────┘ └──┬───┘│
+│  ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐│
+│  │ Chat │ │Dashbd│ │Search│ │Reslts│ │Histy │ │Compar│ │Archit│ │Login ││
+│  │(dflt)│ │      │ │      │ │      │ │      │ │      │ │ecture│ │      ││
+│  └──┬───┘ └──┬───┘ └──┬───┘ └──┬───┘ └──┬───┘ └──┬───┘ └──┬───┘ └──┬───┘│
 │       │             │              │                 │                │       │
 │       └─────────────┴──────────────┴─────────────────┴────────────────┘       │
 │                                │                                              │
@@ -130,23 +133,24 @@
 │            │ Cache Miss                                                      │
 │            ▼                                                                 │
 │  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │                    LangGraph Workflow Engine                         │    │
+│  │                 LangGraph Workflow Engine (8 Nodes)                  │    │
 │  │                                                                      │    │
 │  │   ┌──────────┐    ┌─────────────────┐    ┌───────────────────┐      │    │
 │  │   │Initialize│───▶│ Run 18 Agents   │───▶│ Aggregate Evidence│      │    │
 │  │   │  Search  │    │   (Parallel)    │    │                   │      │    │
-│  │   └──────────┘    └────────┬────────┘    └─────────┬─────────┘      │    │
-│  │                            │                       │                 │    │
-│  │                            ▼                       ▼                 │    │
-│  │                   ┌─────────────────┐    ┌───────────────────┐      │    │
-│  │                   │ 4D Composite    │───▶│Synthesize (LLM)   │      │    │
-│  │                   │    Scoring      │    │                   │      │    │
-│  │                   └─────────────────┘    └─────────┬─────────┘      │    │
+│  │   └──────────┘    └─────────────────┘    └─────────┬─────────┘      │    │
 │  │                                                    │                 │    │
 │  │                                                    ▼                 │    │
-│  │                                          ┌───────────────────┐      │    │
-│  │                                          │ Finalize Results  │      │    │
-│  │                                          └───────────────────┘      │    │
+│  │   ┌─────────────────┐    ┌─────────────────┐    ┌───────────────┐  │    │
+│  │   │ 4D Composite    │───▶│  Comparatives   │───▶│ Refine Scores │  │    │
+│  │   │  Scoring (Base) │    │  (SOC analysis) │    │  (±20 cap)    │  │    │
+│  │   └─────────────────┘    └─────────────────┘    └───────┬───────┘  │    │
+│  │                                                         │           │    │
+│  │                                                         ▼           │    │
+│  │                   ┌─────────────────┐    ┌───────────────────┐      │    │
+│  │                   │Synthesize (LLM) │───▶│ Finalize Results  │      │    │
+│  │                   │Gemini / Ollama  │    │                   │      │    │
+│  │                   └─────────────────┘    └───────────────────┘      │    │
 │  └─────────────────────────────────────────────────────────────────────┘    │
 │                                                                              │
 │  ┌─────────────────────────────────────────────────────────────────────┐    │
@@ -227,7 +231,15 @@
 │   │  (FREE)   │  │   (FREE)       │  │  (FREE)  │  │                   │    │
 │   └───────────┘  └────────────────┘  └──────────┘  └───────────────────┘    │
 │                                                                              │
-│   30M+ Articles    450K+ Trials     2M+ Compounds    12M+ US Patents          │
+│   ┌───────────┐  ┌────────────────┐  ┌──────────┐  ┌───────────────────┐    │
+│   │  DailyMed │  │  Orange Book   │  │  RxNorm  │  │    DrugBank       │    │
+│   └───────────┘  └────────────────┘  └──────────┘  └───────────────────┘    │
+│                                                                              │
+│   ┌───────────┐  ┌────────────────┐  ┌──────────┐                           │
+│   │IQVIA(WHO) │  │  EXIM Trade    │  │Web Intel │                           │
+│   └───────────┘  └────────────────┘  └──────────┘                           │
+│                                                                              │
+│   21 Data Sources · 35M+ Articles · 450K+ Trials · 2M+ Compounds · 12M+ Patents │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -396,14 +408,15 @@ The Decision Rules Engine (`backend/app/decision/rules_engine.py`) applies expli
 ┌─────────────────────────────────────────────────────────┐
 │                    Backend Stack                         │
 ├─────────────────────────────────────────────────────────┤
-│  Language        │  Python 3.10+                        │
-│  Web Framework   │  FastAPI 0.109+                      │
-│  Orchestration   │  LangGraph 0.2+ (LangChain)          │
-│  HTTP Client     │  httpx, aiohttp                      │
-│  Data Validation │  Pydantic v2                         │
+│  Language        │  Python 3.12                         │
+│  Web Framework   │  FastAPI 0.109                       │
+│  Orchestration   │  LangGraph 1.0 (LangChain)           │
+│  HTTP Client     │  httpx, aiohttp, requests             │
+│  Data Validation │  Pydantic v2.7+                      │
 │  WebSocket       │  FastAPI WebSocket                   │
 │  PDF Generation  │  Jinja2 + Playwright (Chromium)       │
-│  Caching         │  JSON file-based                     │
+│  Excel Export    │  OpenPyXL 3.1+                       │
+│  Caching         │  JSON file-based (7-day TTL)          │
 │  Vector DB       │  ChromaDB                            │
 │  LLM Providers   │  Google Gemini, Ollama               │
 └─────────────────────────────────────────────────────────┘
@@ -415,14 +428,15 @@ The Decision Rules Engine (`backend/app/decision/rules_engine.py`) applies expli
 ┌─────────────────────────────────────────────────────────┐
 │                    Frontend Stack                        │
 ├─────────────────────────────────────────────────────────┤
-│  Framework       │  React 18+                           │
-│  Build Tool      │  Vite                                │
-│  State Mgmt      │  Zustand                             │
-│  HTTP Client     │  Axios                               │
-│  Styling         │  Tailwind CSS                        │
-│  Animations      │  Framer Motion                       │
+│  Framework       │  React 19.2                          │
+│  Build Tool      │  Vite 7.2                            │
+│  State Mgmt      │  Zustand 5.0                         │
+│  HTTP Client     │  Axios 1.13                          │
+│  Styling         │  Tailwind CSS 3.4                    │
+│  Animations      │  Framer Motion 12.31                 │
 │  Icons           │  Lucide React                        │
-│  Charts          │  Recharts                            │
+│  Charts          │  Recharts 3.6                        │
+│  Graph Viz       │  React Force Graph 2D 1.29           │
 │  Real-time       │  Native WebSocket                    │
 └─────────────────────────────────────────────────────────┘
 ```
@@ -2173,9 +2187,10 @@ The Strategic Brief also includes development timeline estimates, cost ranges, t
 
 | Metric | Value |
 |--------|-------|
-| Average Search Time | 15-30 seconds |
+| Average Search Time | 20-40 seconds |
 | Evidence Items per Search | 100-400 |
-| Parallel Agent Execution | 15 concurrent |
+| Parallel Agent Execution | 18 concurrent |
+| Data Sources Queried | 21 biomedical databases |
 | Cache Hit Response | <100ms |
 | Market Coverage | 50+ therapeutic areas |
 | Abbreviation Recognition | 60+ terms |
@@ -2351,7 +2366,8 @@ Message Types:
 | **Compare** | `/compare` | Compare 2-3 drugs side-by-side with 4D scores, overlapping/unique indications, AI summary |
 | **Login** | `/login` | User authentication — login/register toggle, email + password + profile fields |
 | Settings | `/settings` | Account profile, notifications, privacy, data & storage (cache clear, history management) |
-| Integrations | `/integrations` | Data source configuration, enable/disable agents, API key management |
+| Integrations | `/integrations` | Data source configuration (21 sources across 6 categories), enable/disable agents, API key management |
+| **Architecture** | `/architecture` | Interactive system architecture page with animated hero, system overview diagram, data flow timeline, 4D scoring visualization, agent pipeline, and tech stack display |
 
 ### State Management (Zustand)
 
@@ -2656,9 +2672,9 @@ npm run build
 
 ---
 
-## 22. EY Techathon Semi-Final Enhancements
+## 22. EY Techathon Enhancements
 
-This section covers the 7 major features added for the EY Techathon 6.0 Semi-Finals (February 8, 2026), transforming the platform from v3.0 to v3.1.
+This section covers the major features added for the EY Techathon 6.0 Semi-Finals and Finals, transforming the platform from v3.0 to v3.3.
 
 ### 22.1 Unified Brain Architecture
 
@@ -2799,6 +2815,34 @@ Chat Message → ConversationManager → data/conversations/{id}.json
 
 **Key files:** `data/internal_docs/*.txt`, `internal_agent.py`
 
+### 22.8 Architecture Visualization Page (v3.3)
+
+**Purpose:** A dedicated interactive page showcasing the system's architecture with animated diagrams, designed to impress hackathon judges with the platform's technical depth.
+
+**6 Sections:**
+
+| Section | Component | Description |
+|---------|-----------|-------------|
+| **Hero** | `HeroSection.jsx` | Animated particle background with SVG connections, key stats (18 agents, 8 nodes, 4D scoring, 7 groups) |
+| **System Overview** | `SystemOverviewSection.jsx` | Layered architecture diagram showing Frontend → API → Unified Brain → Scoring → Output, with interactive hover states |
+| **Data Flow** | `DataFlowSection.jsx` | 8-step timeline from user query to results, alternating left/right layout, parallel agent burst animation |
+| **4D Scoring** | `ScoringSection.jsx` | Circular progress rings for dimension weights, factor breakdowns, refinement layer visualization (base → ±20 → refined) |
+| **Agent Pipeline** | `AgentsSection.jsx` | 5-tier agent display with tier descriptions, animated parallel execution visualization |
+| **Tech Stack** | `TechStackSection.jsx` | 5-layer grid (Frontend, Backend, AI/ML, Data Sources (21), Infrastructure) with all technologies listed |
+
+**Key files:** `frontend/src/pages/Architecture.jsx`, `frontend/src/components/architecture/*.jsx`
+
+### 22.9 Integrations Page Corrections (v3.3)
+
+**Changes:**
+- Removed Gemini from data sources list — it's a synthesis LLM, not a data source
+- Corrected data source count: 21 free + 4 premium showcase = 25 total displayed
+- Header now shows `{totalFree}` (21) instead of `{totalCount}` (25) for the "data sources powering" subtitle
+- Updated Intelligence category: renamed to "Intelligence & Knowledge" with description "Web search and internal knowledge base"
+- Backend `integrations.py`: removed Gemini entry, removed API key initialization for Gemini
+
+**Key files:** `backend/app/api/routes/integrations.py`, `frontend/src/pages/Integrations.jsx`
+
 ---
 
 ## Version History
@@ -2812,9 +2856,11 @@ Chat Message → ConversationManager → data/conversations/{id}.json
 | 3.0.0 | Feb 2026 | **EY Techathon 6.0 - Conversational AI transformation**: Master Agent orchestrator, chat-first UI, 7 EY worker agent groups, USPTO PatentsView integration, EXIM Trade Agent, Web Intelligence Agent, Decision Rules Engine, file upload + RAG, dark-theme PDF reports, response formatter with tables/charts/suggestions |
 | 3.1.0 | Feb 8, 2026 | **EY Semi-Final Enhancements**: Unified brain architecture (18 agents), 3 EY pipeline wrappers, report archival system (5 endpoints), report generator in chat, Excel export (4-sheet), conversation persistence, 10 synthetic welcome queries, 6 pre-loaded internal documents (41 ChromaDB chunks) |
 | 3.2.0 | Feb 11, 2026 | **Platform Polish & New Features**: Drug comparison feature (2-3 drugs side-by-side with backend API), regulatory pathway advisor (FDA recommendations), strategic brief (GO/INVESTIGATE/NO-GO), command palette (Ctrl+K), keyboard shortcuts (7 global), onboarding tour (5-step), notification/toast system, evidence graph visualization, drug preview card, authentication system (JWT), dark/light theme toggle, drug info API (OpenFDA), market analysis API |
+| 3.3.0 | Mar 2026 | **Architecture & Data Integrity**: Interactive Architecture page (6 animated sections: hero, system overview, data flow timeline, 4D scoring visualization, agent pipeline, tech stack), updated Integrations page (removed Gemini from data sources — it's a synthesis LLM, not a source; corrected to 21 data sources across 6 categories), drug comparison enhancements, settings & data management routes, updated all documentation to v3.3, comprehensive README overhaul |
 
 ---
 
-**Documentation last updated: February 11, 2026**
-**Platform version: 3.2.0**
+**Documentation last updated: March 5, 2026**
+**Platform version: 3.3.0**
+**Built for: EY Techathon 6.0**
 **Built for: EY Techathon 6.0 Semi-Finals**

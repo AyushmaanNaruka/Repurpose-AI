@@ -17,8 +17,8 @@ import {
   Pill,
   BookMarked,
   BarChart3,
-  Search,
   TrendingUp,
+  Search,
   Calculator,
   Check,
   X,
@@ -27,11 +27,14 @@ import {
   AlertCircle,
   Lock,
   ExternalLink,
+  Ship,
+  Newspaper,
+  Activity,
+  Layers,
 } from 'lucide-react';
 import Card from '../components/common/Card';
 import Badge from '../components/common/Badge';
 import Button from '../components/common/Button';
-import { IntegrationCard } from '../components/integrations';
 import ConfigureModal from '../components/integrations/ConfigureModal';
 import { API_BASE_URL } from '../config/api';
 
@@ -40,19 +43,24 @@ const ICON_MAP = {
   literature: BookOpen,
   clinical_trials: Stethoscope,
   semantic_scholar: GraduationCap,
+  europe_pmc: BookOpen,
   patent: FileText,
   internal: Database,
   openfda: Shield,
   dailymed: Pill,
   orange_book: BookMarked,
+  rxnorm: Layers,
   opentargets: Target,
   kegg: GitBranch,
   uniprot: Atom,
   bioactivity: Dna,
   drugbank: Database,
-  rxnorm: Pill,
-  who: Globe,
   iqvia: BarChart3,
+  who_gho: Activity,
+  wikidata: Globe,
+  who: Globe,
+  exim: Ship,
+  web_intelligence: Newspaper,
   cortellis: Search,
   informa: TrendingUp,
   evaluate: Calculator,
@@ -62,32 +70,44 @@ const ICON_MAP = {
 // Category configuration
 const CATEGORIES = {
   literature: {
-    name: 'Literature & Clinical Data',
-    description: 'Research papers, clinical trials, and academic sources',
+    name: 'Literature & Research',
+    description: 'Scientific papers, academic search, and citation analysis',
     color: 'text-blue-400',
     bgColor: 'bg-blue-500/10',
   },
-  regulatory: {
-    name: 'Regulatory & Safety Data',
-    description: 'FDA approvals, drug labels, and safety information',
+  clinical: {
+    name: 'Clinical & Regulatory',
+    description: 'Trial registries, FDA data, drug labeling, and nomenclature',
     color: 'text-green-400',
     bgColor: 'bg-green-500/10',
   },
   targets: {
     name: 'Targets & Pathways',
-    description: 'Protein targets, biological pathways, and mechanisms',
+    description: 'Protein targets, bioactivity, biological pathways, and drug databases',
     color: 'text-purple-400',
     bgColor: 'bg-purple-500/10',
   },
-  drug_info: {
-    name: 'Drug Information',
-    description: 'Drug properties, interactions, and classifications',
+  market: {
+    name: 'Market & Epidemiology',
+    description: 'Market sizing, disease burden, global health data, and trade intelligence',
     color: 'text-orange-400',
     bgColor: 'bg-orange-500/10',
   },
+  patents: {
+    name: 'Patents & IP',
+    description: 'Patent landscape, exclusivity, and freedom-to-operate analysis',
+    color: 'text-amber-400',
+    bgColor: 'bg-amber-500/10',
+  },
+  intelligence: {
+    name: 'Intelligence & Knowledge',
+    description: 'Web search and internal knowledge base',
+    color: 'text-cyan-400',
+    bgColor: 'bg-cyan-500/10',
+  },
   premium: {
     name: 'Premium Data Sources',
-    description: 'Enterprise market intelligence and analytics',
+    description: 'Enterprise market intelligence and analytics — available for integration',
     color: 'text-brand-yellow',
     bgColor: 'bg-brand-yellow/10',
   },
@@ -126,11 +146,7 @@ const Integrations = () => {
 
   // Toggle integration enabled/disabled
   const handleToggle = async (integration) => {
-    if (integration.tier === 'premium') {
-      // Show premium upsell
-      return;
-    }
-
+    if (integration.tier === 'premium') return;
     setTogglingId(integration.id);
     try {
       const endpoint = integration.enabled ? 'disable' : 'enable';
@@ -151,6 +167,14 @@ const Integrations = () => {
       );
     } catch (err) {
       console.error('Error toggling integration:', err);
+      // Optimistic local toggle on error
+      setIntegrations((prev) =>
+        prev.map((i) =>
+          i.id === integration.id
+            ? { ...i, enabled: !i.enabled, status: !i.enabled ? 'active' : 'inactive' }
+            : i
+        )
+      );
     } finally {
       setTogglingId(null);
     }
@@ -202,9 +226,11 @@ const Integrations = () => {
   }, {});
 
   // Calculate stats
-  const activeCount = integrations.filter((i) => i.status === 'active').length;
+  const activeCount = integrations.filter((i) => i.status === 'active' && i.tier !== 'premium').length;
   const totalFree = integrations.filter((i) => i.tier !== 'premium').length;
   const premiumCount = integrations.filter((i) => i.tier === 'premium').length;
+  const keyRequiredCount = integrations.filter((i) => i.api_key_required && !i.api_key_set && i.tier !== 'premium').length;
+  const totalCount = integrations.length;
 
   if (loading) {
     return (
@@ -233,7 +259,7 @@ const Integrations = () => {
             <div>
               <h1 className="text-2xl font-bold text-text-primary">Data Integrations</h1>
               <p className="text-text-secondary">
-                Manage your data sources for comprehensive drug analysis
+                {totalFree} data sources powering the 18-agent pipeline
               </p>
             </div>
           </div>
@@ -253,10 +279,18 @@ const Integrations = () => {
             <Zap className="w-3.5 h-3.5 mr-1.5" />
             {activeCount} / {totalFree} Active
           </Badge>
-          <Badge variant="yellow" size="lg">
-            <Lock className="w-3.5 h-3.5 mr-1.5" />
-            {premiumCount} Premium Available
-          </Badge>
+          {premiumCount > 0 && (
+            <Badge variant="yellow" size="lg">
+              <Lock className="w-3.5 h-3.5 mr-1.5" />
+              {premiumCount} Premium Available
+            </Badge>
+          )}
+          {keyRequiredCount > 0 && (
+            <Badge variant="warning" size="lg">
+              <AlertCircle className="w-3.5 h-3.5 mr-1.5" />
+              {keyRequiredCount} Need{keyRequiredCount === 1 ? 's' : ''} API Key
+            </Badge>
+          )}
           {error && (
             <Badge variant="error" size="lg">
               <AlertCircle className="w-3.5 h-3.5 mr-1.5" />
@@ -271,7 +305,6 @@ const Integrations = () => {
         {Object.entries(CATEGORIES).map(([categoryKey, categoryInfo]) => {
           const categoryIntegrations = groupedIntegrations[categoryKey] || [];
           if (categoryIntegrations.length === 0) return null;
-
           const isPremium = categoryKey === 'premium';
 
           return (
@@ -284,7 +317,7 @@ const Integrations = () => {
               {/* Category Header */}
               <div className="flex items-center gap-3 mb-4">
                 <div className={`w-8 h-8 ${categoryInfo.bgColor} rounded-lg flex items-center justify-center`}>
-                  <span className={`text-lg ${categoryInfo.color}`}>
+                  <span className={`text-lg font-semibold ${categoryInfo.color}`}>
                     {categoryIntegrations.length}
                   </span>
                 </div>
@@ -297,10 +330,11 @@ const Integrations = () => {
               </div>
 
               {/* Category Integrations Grid */}
-              <div className={`grid md:grid-cols-2 ${isPremium ? 'lg:grid-cols-5' : 'lg:grid-cols-3'} gap-4`}>
+              <div className={`grid md:grid-cols-2 ${isPremium ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
                 {categoryIntegrations.map((integration, index) => {
                   const Icon = ICON_MAP[integration.id] || Database;
                   const isToggling = togglingId === integration.id;
+                  const isPremiumItem = integration.tier === 'premium';
 
                   return (
                     <motion.div
@@ -310,28 +344,28 @@ const Integrations = () => {
                       transition={{ delay: index * 0.05 }}
                     >
                       <Card
-                        className={`p-4 h-full transition-all hover:border-brand-teal/30 ${
-                          integration.enabled && integration.status === 'active'
-                            ? 'border-brand-teal/20'
-                            : integration.tier === 'premium'
-                            ? 'border-brand-yellow/20 bg-gradient-to-br from-brand-yellow/5 to-transparent'
-                            : 'opacity-75'
+                        className={`p-4 h-full transition-all ${
+                          isPremiumItem
+                            ? 'border-brand-yellow/20 bg-gradient-to-br from-brand-yellow/5 to-transparent hover:border-brand-yellow/30'
+                            : integration.enabled && integration.status === 'active'
+                            ? 'border-brand-teal/20 hover:border-brand-teal/30'
+                            : 'opacity-75 hover:border-brand-teal/30'
                         }`}
                       >
                         {/* Header */}
                         <div className="flex items-start justify-between mb-3">
                           <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                            integration.status === 'active' ? 'bg-brand-teal/10' :
-                            integration.tier === 'premium' ? 'bg-brand-yellow/10' : 'bg-brand-dark'
+                            isPremiumItem ? 'bg-brand-yellow/10' :
+                            integration.status === 'active' ? 'bg-brand-teal/10' : 'bg-brand-dark'
                           }`}>
                             <Icon className={`w-5 h-5 ${
-                              integration.status === 'active' ? 'text-brand-teal' :
-                              integration.tier === 'premium' ? 'text-brand-yellow' : 'text-text-muted'
+                              isPremiumItem ? 'text-brand-yellow' :
+                              integration.status === 'active' ? 'text-brand-teal' : 'text-text-muted'
                             }`} />
                           </div>
 
                           {/* Status / Toggle */}
-                          {integration.tier === 'premium' ? (
+                          {isPremiumItem ? (
                             <Badge variant="yellow" size="sm">
                               <Lock className="w-3 h-3 mr-1" />
                               Premium
@@ -363,41 +397,43 @@ const Integrations = () => {
 
                         {/* Footer */}
                         <div className="flex items-center justify-between mt-auto pt-2 border-t border-brand-dark">
-                          {integration.tier === 'premium' ? (
+                          {isPremiumItem ? (
                             <Badge variant="outline" size="sm">Contact Sales</Badge>
                           ) : (
                             <>
-                              {integration.api_key_required ? (
-                                <Badge
-                                  variant={integration.api_key_set ? 'success' : 'warning'}
-                                  size="sm"
+                              <div className="flex items-center gap-2">
+                                {integration.api_key_required ? (
+                                  <Badge
+                                    variant={integration.api_key_set ? 'success' : 'warning'}
+                                    size="sm"
+                                  >
+                                    {integration.api_key_set ? 'Configured' : 'Needs API Key'}
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="outline" size="sm">No Key Required</Badge>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1">
+                                {integration.docs_url && (
+                                  <a
+                                    href={integration.docs_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-text-muted hover:text-text-primary transition-colors p-1"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                  </a>
+                                )}
+                                <button
+                                  onClick={() => handleConfigure(integration)}
+                                  className="text-text-muted hover:text-text-primary transition-colors p-1"
                                 >
-                                  {integration.api_key_set ? 'Configured' : 'Needs API Key'}
-                                </Badge>
-                              ) : (
-                                <Badge variant="outline" size="sm">No Key Required</Badge>
-                              )}
-                              <button
-                                onClick={() => handleConfigure(integration)}
-                                className="text-text-muted hover:text-text-primary transition-colors"
-                              >
-                                <Settings className="w-4 h-4" />
-                              </button>
+                                  <Settings className="w-4 h-4" />
+                                </button>
+                              </div>
                             </>
                           )}
                         </div>
-
-                        {/* Docs link */}
-                        {integration.docs_url && (
-                          <a
-                            href={integration.docs_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="absolute top-3 right-3 text-text-muted hover:text-text-primary opacity-0 group-hover:opacity-100 transition-opacity"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        )}
                       </Card>
                     </motion.div>
                   );
@@ -416,7 +452,7 @@ const Integrations = () => {
               Unlock Premium Data Sources
             </h3>
             <p className="text-sm text-text-secondary max-w-lg">
-              Get access to IQVIA, Cortellis, Informa, Evaluate, and Clarivate for comprehensive
+              Connect IQVIA Cortellis, Informa, Evaluate, and Clarivate for enterprise-grade
               market intelligence, pipeline analytics, and competitive insights.
             </p>
           </div>
@@ -441,29 +477,47 @@ const Integrations = () => {
   );
 };
 
-// Default integrations fallback
+// Default integrations — all data sources used by the 18-agent pipeline
 function getDefaultIntegrations() {
   return [
-    { id: 'literature', name: 'PubMed / Literature', description: 'Scientific literature from NCBI PubMed database with citation analysis', category: 'literature', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 3.0, docs_url: 'https://pubmed.ncbi.nlm.nih.gov/' },
-    { id: 'clinical_trials', name: 'ClinicalTrials.gov', description: 'Clinical trial registry data including phases, endpoints, and results', category: 'literature', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://clinicaltrials.gov/' },
-    { id: 'semantic_scholar', name: 'Semantic Scholar', description: 'AI-powered academic literature search with citation metrics', category: 'literature', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 0.33, docs_url: 'https://www.semanticscholar.org/' },
-    { id: 'patent', name: 'Lens.org Patents', description: 'Global patent database for IP landscape analysis', category: 'literature', enabled: true, status: 'active', api_key_required: true, api_key_set: false, tier: 'free', rate_limit: 0.5, docs_url: 'https://www.lens.org/' },
-    { id: 'internal', name: 'Internal R&D Database', description: 'Proprietary research data and internal drug development records', category: 'literature', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 10.0, docs_url: null },
-    { id: 'openfda', name: 'OpenFDA', description: 'FDA drug approval, adverse events, recalls, and safety data', category: 'regulatory', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 4.0, docs_url: 'https://open.fda.gov/' },
-    { id: 'dailymed', name: 'DailyMed Labels', description: 'FDA-approved drug labeling and structured product labels (SPL)', category: 'regulatory', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 2.0, docs_url: 'https://dailymed.nlm.nih.gov/' },
-    { id: 'orange_book', name: 'FDA Orange Book', description: 'Approved drug products with therapeutic equivalence, patents, exclusivity', category: 'regulatory', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://www.fda.gov/drugs/drug-approvals-and-databases/approved-drug-products-therapeutic-equivalence-evaluations-orange-book' },
-    { id: 'opentargets', name: 'OpenTargets Platform', description: 'Target-disease associations and drug mechanisms via GraphQL API', category: 'targets', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 2.0, docs_url: 'https://platform.opentargets.org/' },
-    { id: 'kegg', name: 'KEGG Pathways', description: 'Biological pathways, disease associations, and drug-target relationships', category: 'targets', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://www.kegg.jp/' },
-    { id: 'uniprot', name: 'UniProt Proteins', description: 'Protein sequences, functions, and disease associations', category: 'targets', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 3.0, docs_url: 'https://www.uniprot.org/' },
-    { id: 'bioactivity', name: 'ChEMBL Bioactivity', description: 'Bioactivity data for drug-like compounds from EMBL-EBI', category: 'drug_info', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 2.0, docs_url: 'https://www.ebi.ac.uk/chembl/' },
-    { id: 'drugbank', name: 'DrugBank', description: 'Comprehensive drug data including targets, interactions, and pharmacology', category: 'drug_info', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://go.drugbank.com/' },
-    { id: 'rxnorm', name: 'RxNorm', description: 'Drug normalization, related formulations, and therapeutic classes', category: 'drug_info', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 5.0, docs_url: 'https://www.nlm.nih.gov/research/umls/rxnorm/' },
-    { id: 'who', name: 'WHO Essential Medicines', description: 'WHO Model List of Essential Medicines and global health priorities', category: 'drug_info', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://list.essentialmeds.org/' },
-    { id: 'iqvia', name: 'IQVIA Market Intelligence', description: 'Real-time market data, sales forecasts, competitive intelligence', category: 'premium', enabled: false, status: 'inactive', api_key_required: true, api_key_set: false, tier: 'premium', rate_limit: 1.0, docs_url: 'https://www.iqvia.com/' },
-    { id: 'cortellis', name: 'Cortellis Drug Discovery', description: 'Pipeline intelligence, deal analytics, patent landscape', category: 'premium', enabled: false, status: 'inactive', api_key_required: true, api_key_set: false, tier: 'premium', rate_limit: 1.0, docs_url: 'https://www.cortellis.com/' },
-    { id: 'informa', name: 'Informa Pharma Intelligence', description: 'Clinical trial analytics, regulatory intelligence, success rates', category: 'premium', enabled: false, status: 'inactive', api_key_required: true, api_key_set: false, tier: 'premium', rate_limit: 1.0, docs_url: 'https://pharmaintelligence.informa.com/' },
-    { id: 'evaluate', name: 'Evaluate Pharma', description: 'Consensus forecasts, NPV calculations, market analysis', category: 'premium', enabled: false, status: 'inactive', api_key_required: true, api_key_set: false, tier: 'premium', rate_limit: 1.0, docs_url: 'https://www.evaluate.com/' },
-    { id: 'clarivate', name: 'Clarivate Analytics', description: 'Patent analytics, IP landscape analysis, freedom-to-operate', category: 'premium', enabled: false, status: 'inactive', api_key_required: true, api_key_set: false, tier: 'premium', rate_limit: 1.0, docs_url: 'https://clarivate.com/' },
+    // ── Literature & Research ──
+    { id: 'literature', name: 'PubMed / NCBI', description: 'Scientific literature from NCBI PubMed Entrez API with abstract and citation data', category: 'literature', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 3.0, docs_url: 'https://pubmed.ncbi.nlm.nih.gov/' },
+    { id: 'semantic_scholar', name: 'Semantic Scholar', description: 'AI-powered academic search with citation metrics and influential citation tracking', category: 'literature', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 0.33, docs_url: 'https://www.semanticscholar.org/' },
+    { id: 'europe_pmc', name: 'Europe PMC', description: 'European literature database with epidemiology data extraction from abstracts', category: 'literature', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 2.0, docs_url: 'https://europepmc.org/' },
+
+    // ── Clinical & Regulatory ──
+    { id: 'clinical_trials', name: 'ClinicalTrials.gov', description: 'Clinical trial registry with phases, endpoints, conditions, and recruitment status', category: 'clinical', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://clinicaltrials.gov/' },
+    { id: 'openfda', name: 'OpenFDA', description: 'FDA adverse events (FAERS), drug labels, recalls, and enforcement actions', category: 'clinical', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 4.0, docs_url: 'https://open.fda.gov/' },
+    { id: 'dailymed', name: 'DailyMed Labels', description: 'FDA-approved drug labeling and structured product label (SPL) documents', category: 'clinical', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 2.0, docs_url: 'https://dailymed.nlm.nih.gov/' },
+    { id: 'orange_book', name: 'FDA Orange Book', description: 'Approved drug products with patent/exclusivity data and therapeutic equivalence', category: 'clinical', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://www.fda.gov/drugs/drug-approvals-and-databases/approved-drug-products-therapeutic-equivalence-evaluations-orange-book' },
+    { id: 'rxnorm', name: 'RxNorm', description: 'Drug normalization (RxCUI), related formulations, interactions, and therapeutic classes', category: 'clinical', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 5.0, docs_url: 'https://www.nlm.nih.gov/research/umls/rxnorm/' },
+
+    // ── Targets & Pathways ──
+    { id: 'opentargets', name: 'OpenTargets Platform', description: 'Target-disease associations, drug mechanisms, and clinical validation via GraphQL', category: 'targets', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 2.0, docs_url: 'https://platform.opentargets.org/' },
+    { id: 'bioactivity', name: 'ChEMBL Bioactivity', description: 'IC50 values, target proteins, and bioactivity assays from EMBL-EBI', category: 'targets', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 2.0, docs_url: 'https://www.ebi.ac.uk/chembl/' },
+    { id: 'kegg', name: 'KEGG Pathways', description: 'Biological pathways, drug-target relationships, and disease-pathway associations', category: 'targets', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://www.kegg.jp/' },
+    { id: 'uniprot', name: 'UniProt Proteins', description: 'Protein sequences, molecular functions, and disease associations', category: 'targets', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 3.0, docs_url: 'https://www.uniprot.org/' },
+    { id: 'drugbank', name: 'DrugBank', description: 'Comprehensive drug data including targets, pharmacology, interactions, and toxicity', category: 'targets', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://go.drugbank.com/' },
+
+    // ── Market & Epidemiology ──
+    { id: 'iqvia', name: 'IQVIA Market Insights', description: 'Built-in market estimates across 14 therapeutic areas: size, CAGR, unmet need, patient populations', category: 'market', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 5.0, docs_url: null },
+    { id: 'who_gho', name: 'WHO Global Health Observatory', description: 'Disease-Adjusted Life Years (DALYs), mortality rates, and global disease burden', category: 'market', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 2.0, docs_url: 'https://www.who.int/data/gho' },
+    { id: 'wikidata', name: 'Wikidata SPARQL', description: 'Disease prevalence, incidence, and affected patient populations via structured queries', category: 'market', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://www.wikidata.org/' },
+    { id: 'who', name: 'WHO Essential Medicines', description: 'WHO Model List of Essential Medicines and global health priorities', category: 'market', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 1.0, docs_url: 'https://list.essentialmeds.org/' },
+    { id: 'exim', name: 'EXIM Trade Intelligence', description: 'Pharmaceutical import/export trade data, supply chain analysis, and geographic arbitrage', category: 'market', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 5.0, docs_url: null },
+
+    // ── Patents & IP ──
+    { id: 'patent', name: 'USPTO PatentsView', description: 'US patent filings, expiry timelines, assignees, and freedom-to-operate analysis', category: 'patents', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 5.0, docs_url: 'https://patentsview.org/' },
+
+    // ── Intelligence & AI ──
+    { id: 'web_intelligence', name: 'Web Intelligence', description: 'Curated clinical guidelines, real-world evidence, news, and publication summaries', category: 'intelligence', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 5.0, docs_url: null },
+    { id: 'internal', name: 'Internal R&D Database', description: 'Proprietary knowledge base with uploaded PDFs, field reports, and internal research indexed via ChromaDB', category: 'intelligence', enabled: true, status: 'active', api_key_required: false, api_key_set: false, tier: 'free', rate_limit: 10.0, docs_url: null },
+
+    // ── Premium Sources (showcase) ──
+    { id: 'cortellis', name: 'Cortellis Drug Discovery', description: 'Premium drug pipeline intelligence with competitive landscape, deal analytics, and clinical benchmarks', category: 'premium', enabled: false, status: 'inactive', api_key_required: true, api_key_set: false, tier: 'premium', rate_limit: 5.0, docs_url: 'https://www.cortellis.com/' },
+    { id: 'informa', name: 'Informa Pharma Intelligence', description: 'Real-time pharma market intelligence, pipeline tracking, and strategic deal data', category: 'premium', enabled: false, status: 'inactive', api_key_required: true, api_key_set: false, tier: 'premium', rate_limit: 5.0, docs_url: 'https://www.informapharma.com/' },
+    { id: 'evaluate', name: 'Evaluate Pharma', description: 'Consensus revenue forecasts, NPV analysis, and commercial benchmarking for drug assets', category: 'premium', enabled: false, status: 'inactive', api_key_required: true, api_key_set: false, tier: 'premium', rate_limit: 5.0, docs_url: 'https://www.evaluate.com/' },
+    { id: 'clarivate', name: 'Clarivate Analytics', description: 'Cortellis Generics Intelligence, patent analytics, and regulatory pathway data', category: 'premium', enabled: false, status: 'inactive', api_key_required: true, api_key_set: false, tier: 'premium', rate_limit: 5.0, docs_url: 'https://clarivate.com/' },
   ];
 }
 

@@ -37,17 +37,30 @@ const TECH_LAYERS = [
     ],
   },
   {
-    title: 'Data Sources',
+    title: 'Data Sources (21)',
     color: '#FFE600',
     items: [
       { name: 'PubMed', note: 'Literature' },
-      { name: 'ClinicalTrials.gov', note: 'Trial data' },
-      { name: 'ChEMBL', note: 'Bioactivity' },
-      { name: 'USPTO PatentsView', note: 'Patents' },
+      { name: 'Semantic Scholar', note: 'Citation analysis' },
+      { name: 'Europe PMC', note: 'Epidemiology' },
+      { name: 'ClinicalTrials.gov', note: 'Trial registry' },
       { name: 'OpenFDA', note: 'Drug safety' },
+      { name: 'DailyMed', note: 'Drug labels' },
+      { name: 'FDA Orange Book', note: 'Patents & exclusivity' },
+      { name: 'RxNorm', note: 'Drug normalization' },
       { name: 'OpenTargets', note: 'Target-disease' },
-      { name: 'KEGG / UniProt', note: 'Pathways & proteins' },
-      { name: 'WHO / DailyMed', note: 'Guidelines & labels' },
+      { name: 'ChEMBL', note: 'Bioactivity' },
+      { name: 'KEGG', note: 'Pathways' },
+      { name: 'UniProt', note: 'Proteins' },
+      { name: 'DrugBank', note: 'Drug database' },
+      { name: 'IQVIA Market Data', note: 'Market sizing' },
+      { name: 'WHO GHO', note: 'Disease burden' },
+      { name: 'Wikidata SPARQL', note: 'Prevalence data' },
+      { name: 'WHO Essential Meds', note: 'Global priorities' },
+      { name: 'EXIM Trade', note: 'Import/export' },
+      { name: 'USPTO PatentsView', note: 'Patent landscape' },
+      { name: 'Web Intelligence', note: 'Web search' },
+      { name: 'Internal R&D', note: 'ChromaDB RAG' },
     ],
   },
   {
@@ -127,7 +140,7 @@ const TechStackSection = () => {
           <span className="text-sm text-text-secondary">Built for</span>
           <span className="text-sm font-bold text-brand-yellow">EY Techathon 6.0</span>
           <span className="text-text-muted">|</span>
-          <span className="text-sm text-text-secondary">Repurpose.AI v3.1</span>
+          <span className="text-sm text-text-secondary">Repurpose.AI v3.3</span>
         </div>
       </motion.div>
     </div>

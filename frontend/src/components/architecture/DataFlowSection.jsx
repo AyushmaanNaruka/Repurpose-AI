@@ -29,14 +29,14 @@ const FLOW_STEPS = [
   {
     icon: GitBranch,
     title: 'LangGraph Init',
-    description: 'Workflow graph starts, initializes AgentState and progress tracking for all 18 agents',
+    description: 'Workflow graph starts, initializes AgentState and progress tracking for all 18 agents across 21 data sources',
     color: '#00D4AA',
     detail: 'Node: initialize_search',
   },
   {
     icon: Cpu,
     title: 'Parallel Agents',
-    description: '18 agents fan out and query biomedical databases, patents, market data concurrently',
+    description: '18 agents fan out and query 21 biomedical databases, patents, and market data sources concurrently',
     color: '#A78BFA',
     detail: 'asyncio.gather() — 15 core + 3 EY wrappers',
     isParallel: true,

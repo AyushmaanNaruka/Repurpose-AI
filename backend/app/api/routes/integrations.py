@@ -89,60 +89,51 @@ class IntegrationConfigResponse(BaseModel):
 
 # --- Integration Registry ---
 
-# Define all available integrations
+# Define all available integrations (21 real data sources + 4 premium showcase)
 ALL_INTEGRATIONS = {
-    # Tier 1: Core Sources - Literature & Clinical
+    # ── Literature & Research ──
     "literature": {
         "name": "PubMed / Literature",
-        "description": "Scientific literature from NCBI PubMed database with citation analysis",
+        "description": "Scientific literature from NCBI PubMed via Entrez API with citation analysis",
         "category": "literature",
         "api_key_required": False,
         "rate_limit": settings.PUBMED_RATE_LIMIT,
         "tier": "free",
         "docs_url": "https://pubmed.ncbi.nlm.nih.gov/"
     },
+    "semantic_scholar": {
+        "name": "Semantic Scholar",
+        "description": "AI-powered academic search with citation context, influence scores, and embeddings",
+        "category": "literature",
+        "api_key_required": False,
+        "rate_limit": settings.SEMANTIC_SCHOLAR_RATE_LIMIT,
+        "tier": "free",
+        "docs_url": "https://www.semanticscholar.org/"
+    },
+    "europe_pmc": {
+        "name": "Europe PMC",
+        "description": "European biomedical literature with full-text mining, epidemiology, and citation data",
+        "category": "literature",
+        "api_key_required": False,
+        "rate_limit": 2.0,
+        "tier": "free",
+        "docs_url": "https://europepmc.org/"
+    },
+
+    # ── Clinical & Regulatory ──
     "clinical_trials": {
         "name": "ClinicalTrials.gov",
-        "description": "Clinical trial registry data including phases, endpoints, and results",
-        "category": "literature",
+        "description": "Clinical trial registry with phases, endpoints, conditions, and recruitment status",
+        "category": "clinical",
         "api_key_required": False,
         "rate_limit": settings.CLINICAL_TRIALS_RATE_LIMIT,
         "tier": "free",
         "docs_url": "https://clinicaltrials.gov/"
     },
-    "semantic_scholar": {
-        "name": "Semantic Scholar",
-        "description": "AI-powered academic literature search with citation metrics",
-        "category": "literature",
-        "api_key_required": False,  # Optional for higher rate limits
-        "rate_limit": settings.SEMANTIC_SCHOLAR_RATE_LIMIT,
-        "tier": "free",
-        "docs_url": "https://www.semanticscholar.org/"
-    },
-    "patent": {
-        "name": "Lens.org Patents",
-        "description": "Global patent database for IP landscape analysis",
-        "category": "literature",
-        "api_key_required": True,
-        "rate_limit": settings.LENS_RATE_LIMIT,
-        "tier": "free",
-        "docs_url": "https://www.lens.org/"
-    },
-    "internal": {
-        "name": "Internal R&D Database",
-        "description": "Proprietary research data and internal drug development records",
-        "category": "literature",
-        "api_key_required": False,
-        "rate_limit": 10.0,
-        "tier": "free",
-        "docs_url": None
-    },
-
-    # Tier 2: Regulatory Sources
     "openfda": {
         "name": "OpenFDA",
-        "description": "FDA drug approval, adverse events, recalls, and safety data",
-        "category": "regulatory",
+        "description": "FDA adverse events (FAERS), drug labels, recalls, and enforcement actions",
+        "category": "clinical",
         "api_key_required": False,
         "rate_limit": settings.OPENFDA_RATE_LIMIT,
         "tier": "free",
@@ -150,8 +141,8 @@ ALL_INTEGRATIONS = {
     },
     "dailymed": {
         "name": "DailyMed Labels",
-        "description": "FDA-approved drug labeling and structured product labels (SPL)",
-        "category": "regulatory",
+        "description": "FDA-approved drug labeling and structured product label (SPL) documents",
+        "category": "clinical",
         "api_key_required": False,
         "rate_limit": settings.DAILYMED_RATE_LIMIT,
         "tier": "free",
@@ -159,27 +150,45 @@ ALL_INTEGRATIONS = {
     },
     "orange_book": {
         "name": "FDA Orange Book",
-        "description": "Approved drug products with therapeutic equivalence, patents, exclusivity",
-        "category": "regulatory",
+        "description": "Approved drug products with patent/exclusivity data and therapeutic equivalence",
+        "category": "clinical",
         "api_key_required": False,
         "rate_limit": settings.ORANGE_BOOK_RATE_LIMIT,
         "tier": "free",
         "docs_url": "https://www.fda.gov/drugs/drug-approvals-and-databases/approved-drug-products-therapeutic-equivalence-evaluations-orange-book"
     },
+    "rxnorm": {
+        "name": "RxNorm",
+        "description": "Drug normalization (RxCUI), related formulations, interactions, and therapeutic classes",
+        "category": "clinical",
+        "api_key_required": False,
+        "rate_limit": settings.RXNORM_RATE_LIMIT,
+        "tier": "free",
+        "docs_url": "https://www.nlm.nih.gov/research/umls/rxnorm/"
+    },
 
-    # Tier 3: Target & Pathway Sources
+    # ── Targets & Pathways ──
     "opentargets": {
         "name": "OpenTargets Platform",
-        "description": "Target-disease associations and drug mechanisms via GraphQL API",
+        "description": "Target-disease associations, drug mechanisms, and clinical validation via GraphQL",
         "category": "targets",
         "api_key_required": False,
         "rate_limit": settings.OPENTARGETS_RATE_LIMIT,
         "tier": "free",
         "docs_url": "https://platform.opentargets.org/"
     },
+    "bioactivity": {
+        "name": "ChEMBL Bioactivity",
+        "description": "IC50 values, target proteins, and bioactivity assays from EMBL-EBI",
+        "category": "targets",
+        "api_key_required": False,
+        "rate_limit": settings.CHEMBL_RATE_LIMIT,
+        "tier": "free",
+        "docs_url": "https://www.ebi.ac.uk/chembl/"
+    },
     "kegg": {
         "name": "KEGG Pathways",
-        "description": "Biological pathways, disease associations, and drug-target relationships",
+        "description": "Biological pathways, drug-target relationships, and disease-pathway associations",
         "category": "targets",
         "api_key_required": False,
         "rate_limit": settings.KEGG_RATE_LIMIT,
@@ -188,95 +197,135 @@ ALL_INTEGRATIONS = {
     },
     "uniprot": {
         "name": "UniProt Proteins",
-        "description": "Protein sequences, functions, and disease associations",
+        "description": "Protein sequences, molecular functions, and disease associations",
         "category": "targets",
         "api_key_required": False,
         "rate_limit": settings.UNIPROT_RATE_LIMIT,
         "tier": "free",
         "docs_url": "https://www.uniprot.org/"
     },
-
-    # Tier 4: Drug Information Sources
-    "bioactivity": {
-        "name": "ChEMBL Bioactivity",
-        "description": "Bioactivity data for drug-like compounds from EMBL-EBI",
-        "category": "drug_info",
-        "api_key_required": False,
-        "rate_limit": settings.CHEMBL_RATE_LIMIT,
-        "tier": "free",
-        "docs_url": "https://www.ebi.ac.uk/chembl/"
-    },
     "drugbank": {
         "name": "DrugBank",
-        "description": "Comprehensive drug data including targets, interactions, and pharmacology",
-        "category": "drug_info",
-        "api_key_required": False,  # Uses curated fallback if no API key
+        "description": "Comprehensive drug data including targets, pharmacology, interactions, and toxicity",
+        "category": "targets",
+        "api_key_required": False,
         "rate_limit": settings.DRUGBANK_RATE_LIMIT,
         "tier": "free",
         "docs_url": "https://go.drugbank.com/"
     },
-    "rxnorm": {
-        "name": "RxNorm",
-        "description": "Drug normalization, related formulations, and therapeutic classes",
-        "category": "drug_info",
+
+    # ── Market & Epidemiology ──
+    "iqvia": {
+        "name": "IQVIA Market Insights",
+        "description": "Built-in market estimates across 14 therapeutic areas: size, CAGR, unmet need, patient populations",
+        "category": "market",
         "api_key_required": False,
-        "rate_limit": settings.RXNORM_RATE_LIMIT,
+        "rate_limit": 5.0,
         "tier": "free",
-        "docs_url": "https://www.nlm.nih.gov/research/umls/rxnorm/"
+        "docs_url": None
+    },
+    "who_gho": {
+        "name": "WHO Global Health Observatory",
+        "description": "Disease-Adjusted Life Years (DALYs), mortality rates, and global disease burden",
+        "category": "market",
+        "api_key_required": False,
+        "rate_limit": 2.0,
+        "tier": "free",
+        "docs_url": "https://www.who.int/data/gho"
+    },
+    "wikidata": {
+        "name": "Wikidata SPARQL",
+        "description": "Disease prevalence, incidence, and affected patient populations via structured queries",
+        "category": "market",
+        "api_key_required": False,
+        "rate_limit": 1.0,
+        "tier": "free",
+        "docs_url": "https://www.wikidata.org/"
     },
     "who": {
         "name": "WHO Essential Medicines",
         "description": "WHO Model List of Essential Medicines and global health priorities",
-        "category": "drug_info",
+        "category": "market",
         "api_key_required": False,
         "rate_limit": settings.WHO_RATE_LIMIT,
         "tier": "free",
         "docs_url": "https://list.essentialmeds.org/"
     },
-
-    # Premium Tier
-    "iqvia": {
-        "name": "IQVIA Market Intelligence",
-        "description": "Real-time market data, sales forecasts, competitive intelligence",
-        "category": "premium",
-        "api_key_required": True,
-        "rate_limit": 1.0,
-        "tier": "premium",
-        "docs_url": "https://www.iqvia.com/"
+    "exim": {
+        "name": "EXIM Trade Intelligence",
+        "description": "Pharmaceutical import/export trade data, supply chain analysis, and geographic arbitrage",
+        "category": "market",
+        "api_key_required": False,
+        "rate_limit": 5.0,
+        "tier": "free",
+        "docs_url": None
     },
+
+    # ── Patents & IP ──
+    "patent": {
+        "name": "USPTO PatentsView",
+        "description": "US patent filings, expiry timelines, assignees, and freedom-to-operate analysis",
+        "category": "patents",
+        "api_key_required": False,
+        "rate_limit": settings.USPTO_RATE_LIMIT,
+        "tier": "free",
+        "docs_url": "https://patentsview.org/"
+    },
+
+    # ── Intelligence & AI ──
+    "web_intelligence": {
+        "name": "Web Intelligence",
+        "description": "Curated clinical guidelines, real-world evidence, news, and publication summaries",
+        "category": "intelligence",
+        "api_key_required": False,
+        "rate_limit": 5.0,
+        "tier": "free",
+        "docs_url": None
+    },
+    "internal": {
+        "name": "Internal R&D Database",
+        "description": "Proprietary knowledge base with uploaded PDFs, field reports, and internal research indexed via ChromaDB",
+        "category": "intelligence",
+        "api_key_required": False,
+        "rate_limit": 10.0,
+        "tier": "free",
+        "docs_url": None
+    },
+
+    # ── Premium Sources (showcase for judges) ──
     "cortellis": {
         "name": "Cortellis Drug Discovery",
-        "description": "Pipeline intelligence, deal analytics, patent landscape",
+        "description": "Premium drug pipeline intelligence with competitive landscape, deal analytics, and clinical benchmarks",
         "category": "premium",
         "api_key_required": True,
-        "rate_limit": 1.0,
+        "rate_limit": 5.0,
         "tier": "premium",
         "docs_url": "https://www.cortellis.com/"
     },
     "informa": {
         "name": "Informa Pharma Intelligence",
-        "description": "Clinical trial analytics, regulatory intelligence, success rates",
+        "description": "Real-time pharma market intelligence, pipeline tracking, and strategic deal data",
         "category": "premium",
         "api_key_required": True,
-        "rate_limit": 1.0,
+        "rate_limit": 5.0,
         "tier": "premium",
-        "docs_url": "https://pharmaintelligence.informa.com/"
+        "docs_url": "https://www.informapharma.com/"
     },
     "evaluate": {
         "name": "Evaluate Pharma",
-        "description": "Consensus forecasts, NPV calculations, market analysis",
+        "description": "Consensus revenue forecasts, NPV analysis, and commercial benchmarking for drug assets",
         "category": "premium",
         "api_key_required": True,
-        "rate_limit": 1.0,
+        "rate_limit": 5.0,
         "tier": "premium",
         "docs_url": "https://www.evaluate.com/"
     },
     "clarivate": {
         "name": "Clarivate Analytics",
-        "description": "Patent analytics, IP landscape analysis, freedom-to-operate",
+        "description": "Cortellis Generics Intelligence, patent analytics, and regulatory pathway data",
         "category": "premium",
         "api_key_required": True,
-        "rate_limit": 1.0,
+        "rate_limit": 5.0,
         "tier": "premium",
         "docs_url": "https://clarivate.com/"
     },
@@ -372,7 +421,7 @@ async def list_integrations():
         integrations.append(_build_integration_info(integration_id))
 
     # Sort by category then name
-    category_order = ["literature", "regulatory", "targets", "drug_info", "premium"]
+    category_order = ["literature", "clinical", "targets", "market", "patents", "intelligence", "premium"]
     integrations.sort(key=lambda x: (category_order.index(x.category) if x.category in category_order else 99, x.name))
 
     return integrations
@@ -593,10 +642,12 @@ async def get_category_summary():
     Get summary of integrations grouped by category.
     """
     categories = {
-        "literature": {"name": "Literature & Clinical", "total": 0, "active": 0},
-        "regulatory": {"name": "Regulatory & Safety", "total": 0, "active": 0},
+        "literature": {"name": "Literature & Research", "total": 0, "active": 0},
+        "clinical": {"name": "Clinical & Regulatory", "total": 0, "active": 0},
         "targets": {"name": "Targets & Pathways", "total": 0, "active": 0},
-        "drug_info": {"name": "Drug Information", "total": 0, "active": 0},
+        "market": {"name": "Market & Epidemiology", "total": 0, "active": 0},
+        "patents": {"name": "Patents & IP", "total": 0, "active": 0},
+        "intelligence": {"name": "Intelligence & AI", "total": 0, "active": 0},
         "premium": {"name": "Premium Sources", "total": 0, "active": 0},
     }
 
