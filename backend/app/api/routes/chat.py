@@ -200,7 +200,7 @@ async def conversational_chat(request: ConversationRequest) -> ConversationRespo
                     for t in tables_data
                 ] if tables_data else None,
                 charts=[
-                    {"chart_type": c.get("chart_type", "bar"), "title": c.get("title", ""), "labels": c.get("labels", []), "datasets": c.get("datasets", [])}
+                    {**c, "chart_type": c.get("chart_type") or c.get("type", "bar")}
                     for c in charts_data
                 ] if charts_data else None,
                 suggestions=synthesis.get("suggestions") or None,
