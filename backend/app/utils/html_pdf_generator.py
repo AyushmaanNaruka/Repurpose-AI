@@ -267,6 +267,52 @@ def generate_opportunity_pdf(
     return pdf_bytes
 
 
+def generate_patent_pdf(drug_name: str, patent_data: dict) -> bytes:
+    """
+    Generate a mini PDF extract of the patent landscape for a drug.
+
+    Args:
+        drug_name: Name of the drug
+        patent_data: Patent landscape dict from PatentAgent.get_patent_landscape()
+
+    Returns:
+        PDF as bytes
+    """
+    thread_name = threading.current_thread().name
+    start_time = time.time()
+
+    logger.info(f"[{thread_name}] Starting patent PDF generation for: {drug_name}")
+
+    template_data = {
+        "drug_name": drug_name,
+        "summary": patent_data.get("summary", ""),
+        "patents": patent_data.get("tables", [{}])[0].get("rows", []) if patent_data.get("tables") else [],
+        "fto_summary": patent_data.get("fto_summary", {}),
+        "expiring_soon": patent_data.get("expiring_soon", []),
+        "top_filers": patent_data.get("top_filers", {}),
+        "total_patents": len(patent_data.get("evidence", [])),
+        "generated_at": time.strftime("%Y-%m-%d %H:%M UTC"),
+    }
+
+    env = _create_jinja_env()
+
+    try:
+        template = env.get_template("patent_report.html")
+    except Exception as e:
+        logger.error(f"[{thread_name}] Failed to load patent template: {e}")
+        raise FileNotFoundError(
+            f"Patent report template not found at {TEMPLATE_DIR / 'patent_report.html'}."
+        )
+
+    html_content = template.render(**template_data)
+    pdf_bytes = _generate_pdf_via_subprocess(html_content)
+
+    elapsed = time.time() - start_time
+    logger.info(f"[{thread_name}] Patent PDF generated: {len(pdf_bytes):,} bytes in {elapsed:.2f}s")
+
+    return pdf_bytes
+
+
 def generate_pdf_report(result: Union[dict, SearchResponse]) -> bytes:
     """
     Generate PDF report - main entry point for backward compatibility.

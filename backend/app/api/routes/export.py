@@ -168,6 +168,65 @@ def export_opportunity_pdf(request: OpportunityExportRequest) -> StreamingRespon
         raise HTTPException(status_code=500, detail=f"Opportunity PDF export failed: {str(e)}")
 
 
+class PatentExportRequest(BaseModel):
+    """Request model for patent landscape PDF export."""
+    drug_name: str = Field(..., description="Name of the drug")
+    patent_data: Dict[str, Any] = Field(..., description="Patent landscape data from PatentAgent")
+
+
+@router.post("/export/patent-pdf")
+def export_patent_pdf(request: PatentExportRequest) -> StreamingResponse:
+    """
+    Export patent landscape to a focused mini PDF extract.
+
+    NOTE: This is a SYNC endpoint (not async) to allow Playwright sync API to work.
+    """
+    start_time = time.time()
+    thread_name = threading.current_thread().name
+
+    logger.info(f"[{thread_name}] Patent PDF export requested for: {request.drug_name}")
+
+    try:
+        from app.utils.html_pdf_generator import generate_patent_pdf
+
+        pdf_buffer = generate_patent_pdf(request.drug_name, request.patent_data)
+
+        # Archive the report
+        try:
+            archive.archive_report(
+                pdf_bytes=pdf_buffer,
+                drug_name=request.drug_name,
+                report_type="patent_report",
+            )
+        except Exception as archive_err:
+            logger.warning(f"[{thread_name}] Failed to archive patent report (non-blocking): {archive_err}")
+
+        filename = f"{request.drug_name.replace(' ', '_')}_patent_landscape.pdf"
+
+        elapsed = time.time() - start_time
+        logger.info(f"[{thread_name}] Patent PDF generated: {filename} ({len(pdf_buffer):,} bytes) in {elapsed:.2f}s")
+
+        return StreamingResponse(
+            io.BytesIO(pdf_buffer),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f"attachment; filename={filename}"
+            }
+        )
+
+    except ImportError as e:
+        logger.error(f"[{thread_name}] PDF generator not available: {e}")
+        raise HTTPException(
+            status_code=501,
+            detail="PDF export not available. Install dependencies: pip install playwright jinja2 && playwright install chromium"
+        )
+
+    except Exception as e:
+        elapsed = time.time() - start_time
+        logger.error(f"[{thread_name}] Patent PDF export failed after {elapsed:.2f}s: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Patent PDF export failed: {str(e)}")
+
+
 @router.post("/export/excel")
 def export_excel(result: SearchResponse) -> StreamingResponse:
     """

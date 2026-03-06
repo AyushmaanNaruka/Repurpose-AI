@@ -219,10 +219,14 @@ class TableData(BaseModel):
 
 class ChartData(BaseModel):
     """Chart configuration for chat responses."""
-    chart_type: str = Field(..., description="Chart type: bar, line, radar, pie")
+    chart_type: str = Field(..., description="Chart type: bar, line, radar, pie, heatmap")
     title: str = Field("", description="Chart title")
     labels: List[str] = Field(default_factory=list, description="X-axis or category labels")
-    datasets: List[Dict[str, Any]] = Field(..., description="Chart datasets [{label, data, color}]")
+    datasets: List[Dict[str, Any]] = Field(default_factory=list, description="Chart datasets [{label, data, color}]")
+    # Heatmap-specific fields
+    heatmap_data: Optional[List[List[int]]] = Field(None, description="2D matrix of values for heatmap")
+    row_labels: Optional[List[str]] = Field(None, description="Row labels for heatmap")
+    col_labels: Optional[List[str]] = Field(None, description="Column labels for heatmap")
 
 class AgentActivity(BaseModel):
     """Tracks which worker agent is active during processing."""

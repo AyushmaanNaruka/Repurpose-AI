@@ -554,6 +554,37 @@ class PatentAgent(BaseAgent):
                 "datasets": [{"label": "Patents Filed", "data": [f[1] for f in top_filers]}],
             })
 
+        # Competitive filing heatmap: filers vs CPC categories
+        if assignee_counts and evidence:
+            cpc_map: Dict[str, Dict[str, int]] = {}  # assignee → {cpc_category: count}
+            cpc_labels_set = set()
+            for ev in evidence:
+                meta = ev.metadata or {}
+                assignees_list = meta.get("assignees", [])
+                cpc_codes_list = meta.get("cpc_codes", [])
+                for a in assignees_list[:3]:
+                    if a not in cpc_map:
+                        cpc_map[a] = {}
+                    for cpc in cpc_codes_list[:3]:
+                        cat = cpc[:4] if len(cpc) >= 4 else cpc  # Use top-level CPC category
+                        cpc_labels_set.add(cat)
+                        cpc_map[a][cat] = cpc_map[a].get(cat, 0) + 1
+
+            heatmap_filers = sorted(cpc_map.keys(), key=lambda x: sum(cpc_map[x].values()), reverse=True)[:8]
+            heatmap_cpcs = sorted(cpc_labels_set)[:10]
+            if heatmap_filers and heatmap_cpcs:
+                heatmap_data = []
+                for filer in heatmap_filers:
+                    row = [cpc_map.get(filer, {}).get(cpc, 0) for cpc in heatmap_cpcs]
+                    heatmap_data.append(row)
+                charts.append({
+                    "title": f"Competitive Filing Heatmap — {drug_name}",
+                    "chart_type": "heatmap",
+                    "row_labels": [f[:25] for f in heatmap_filers],
+                    "col_labels": heatmap_cpcs,
+                    "heatmap_data": heatmap_data,
+                })
+
         # Build text summary
         total = len(evidence)
         summary_parts = [f"Found **{total} patents** related to {drug_name} in the USPTO database."]

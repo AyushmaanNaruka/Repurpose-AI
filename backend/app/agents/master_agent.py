@@ -70,6 +70,20 @@ Rules:
 - If query is too vague (e.g. "show me data" without specifying what), intent is "clarification_needed"
 - For "comparison" intent, include all relevant agent keys
 
+IMPORTANT — Clarification rules (set intent to "clarification_needed" and fill clarification_questions):
+- If user asks a broad question without specifying a drug, region, or therapeutic area (e.g. "show me data", "what are the trends", "any opportunities?"), ask them to narrow down.
+- If user asks about "unmet needs" or "competition" without specifying a therapeutic area, ask: "Which therapeutic area are you interested in? (e.g., oncology, cardiovascular, respiratory, diabetes)"
+- If user mentions a disease but it's ambiguous whether they want market data, trials, or patents, ask: "Would you like market data, clinical trial pipeline, or patent landscape for [disease]?"
+- If user asks about a region without specifying the data type, ask: "Do you want EXIM trade data, market size, or clinical trial activity for [region]?"
+- If user says "also check..." or references a previous result but no conversation history exists, ask them to re-state what they want checked.
+- Generate 2-3 specific, actionable clarification questions that would help narrow the query. Frame them as suggestions the user can click on.
+
+Multi-turn context rules:
+- If the user says "also check...", "what about...", "and the...", "show me ... too", "now check...", or any referential phrase, look at the conversation history to determine which drug/indication they are referring to.
+- Carry forward drug names and indications from the conversation history if the current message doesn't mention them explicitly.
+- If the user switches to a new drug or topic, use the new entities. Only carry forward when the current message lacks specifics.
+- For "also check biosimilar competition" after discussing Metformin, set drug_names to ["Metformin"] and intent to "patent_lookup".
+
 Conversation history:
 {history}
 
@@ -216,6 +230,12 @@ class MasterAgent:
         msg = message.lower().strip()
         entities = {"drug_names": [], "indications": [], "regions": []}
 
+        # Check for ambiguous queries first — proactive clarification
+        vague_patterns = ["show me data", "any opportunities", "what are the trends",
+                          "tell me about", "what do you know", "give me information",
+                          "help me with", "i need data", "show me everything"]
+        is_vague = any(vp in msg for vp in vague_patterns) and len(msg.split()) < 10
+
         # Simple keyword-based intent detection
         if any(kw in msg for kw in ["generate a report", "generate report", "create a report", "create report",
                                       "full report", "make a report", "make report", "export report"]):
@@ -249,6 +269,28 @@ class MasterAgent:
             intent = "general_question"
             agents = ["web"]
 
+        # Override to clarification_needed for vague queries without specifics
+        clarification_questions = []
+        if is_vague:
+            intent = "clarification_needed"
+            agents = []
+            clarification_questions = self._generate_clarification_questions(msg, entities, conversation_history)
+        elif intent in ("market_query", "clinical_trials", "patent_lookup"):
+            # Check if query lacks a specific drug or indication
+            has_drug = any(drug in msg for drug in [
+                "metformin", "sildenafil", "aspirin", "ibuprofen", "atorvastatin",
+                "adalimumab", "semaglutide", "pembrolizumab", "rituximab",
+            ])
+            has_area = any(area in msg for area in [
+                "oncology", "cancer", "diabetes", "cardiovascular", "respiratory",
+                "alzheimer", "parkinson", "obesity", "nash", "arthritis",
+            ])
+            if not has_drug and not has_area and not conversation_history:
+                clarification_questions = self._generate_clarification_questions(msg, entities, conversation_history)
+                if clarification_questions:
+                    intent = "clarification_needed"
+                    agents = []
+
         # Extract drug names (simple pattern: capitalize words that might be drug names)
         common_drugs = [
             "metformin", "sildenafil", "aspirin", "ibuprofen", "atorvastatin",
@@ -263,6 +305,7 @@ class MasterAgent:
                 entities["drug_names"].append(drug.capitalize())
 
         # If no drug found in current message, scan conversation history
+        # This enables multi-turn context chaining: "also check...", "what about...", etc.
         if not entities["drug_names"] and conversation_history:
             for hist_msg in reversed(conversation_history[-6:]):
                 hist_text = hist_msg.get("content", "").lower()
@@ -273,13 +316,73 @@ class MasterAgent:
                 if entities["drug_names"]:
                     break
 
+        # Also carry forward indications from history for referential queries
+        referential_patterns = ["also check", "what about", "and the", "show me", "now check",
+                                "how about", "can you also", "additionally", "furthermore"]
+        is_referential = any(rp in msg for rp in referential_patterns)
+        if is_referential and not entities.get("indications") and conversation_history:
+            for hist_msg in reversed(conversation_history[-6:]):
+                hist_text = hist_msg.get("content", "").lower()
+                for area_kw, area_name in {
+                    "oncology": "Cancer", "cancer": "Cancer", "diabetes": "Type 2 Diabetes",
+                    "cardiovascular": "Cardiovascular Disease", "respiratory": "Asthma",
+                    "alzheimer": "Alzheimer", "obesity": "Obesity", "nash": "NASH",
+                    "arthritis": "Rheumatoid Arthritis",
+                }.items():
+                    if area_kw in hist_text and area_name not in entities.get("indications", []):
+                        entities.setdefault("indications", []).append(area_name)
+                if entities.get("indications"):
+                    break
+
         return {
             "intent": intent,
             "entities": entities,
             "agents_needed": agents,
-            "clarification_questions": [],
+            "clarification_questions": clarification_questions,
             "reasoning": "Keyword-based classification (LLM unavailable)"
         }
+
+    def _generate_clarification_questions(
+        self, msg: str, entities: Dict, history: List[Dict[str, str]] = None
+    ) -> List[str]:
+        """Generate context-aware clarification questions for ambiguous queries."""
+        questions = []
+
+        has_drug = bool(entities.get("drug_names"))
+        has_area = any(area in msg for area in [
+            "oncology", "cancer", "diabetes", "cardiovascular", "respiratory",
+            "alzheimer", "neurology", "obesity", "nash", "arthritis", "autoimmune",
+        ])
+        has_region = any(r in msg for r in [
+            "india", "china", "us", "europe", "japan", "brazil", "global",
+        ])
+
+        # No drug or area specified — ask for both
+        if not has_drug and not has_area:
+            questions.append("Which drug or molecule are you interested in? (e.g., Metformin, Adalimumab, Semaglutide)")
+            questions.append("Which therapeutic area should I focus on? (e.g., oncology, diabetes, cardiovascular, respiratory)")
+
+        # Has drug but unclear what data they want
+        if has_drug and "market" not in msg and "patent" not in msg and "trial" not in msg:
+            drug = entities["drug_names"][0] if entities.get("drug_names") else "this molecule"
+            questions.append(f"Would you like market data, clinical trial pipeline, or patent landscape for {drug}?")
+
+        # Broad area question — ask what dimension
+        if has_area and not has_drug:
+            questions.append("Do you want market size & competition data, or clinical trial activity in this area?")
+
+        # Region mentioned but no data type
+        if has_region and "exim" not in msg and "trade" not in msg and "market" not in msg:
+            questions.append("Are you looking for EXIM trade data, market size, or clinical trial activity for this region?")
+
+        # Generic fallback
+        if not questions:
+            questions = [
+                "Could you specify a drug name or therapeutic area?",
+                "What type of analysis do you need — market, patents, clinical trials, or a full drug report?",
+            ]
+
+        return questions[:3]
 
     def _default_agents_for_intent(self, intent: str) -> List[str]:
         """Get default agent list for an intent."""
@@ -785,17 +888,32 @@ class MasterAgent:
             response = await agent.run(drug, {})
 
             tables = []
+            charts = []
             if response and response.evidence:
                 rows = []
+                sponsor_counts = {}
+                phase_counts = {}
                 for ev in response.evidence[:15]:
                     meta = ev.metadata or {}
+                    sponsor = meta.get("sponsor", "Unknown")
+                    phase = meta.get("phase", "N/A")
                     rows.append({
                         "title": (ev.title or ev.summary or "")[:50],
-                        "phase": meta.get("phase", "N/A"),
+                        "phase": phase,
                         "status": meta.get("status", "N/A"),
+                        "sponsor": sponsor[:25] if sponsor else "N/A",
                         "indication": (ev.indication or "N/A")[:30],
                         "date": ev.date or "N/A",
                     })
+                    # Aggregate sponsor profiles
+                    if sponsor and sponsor != "Unknown":
+                        if sponsor not in sponsor_counts:
+                            sponsor_counts[sponsor] = {"total": 0, "phases": {}}
+                        sponsor_counts[sponsor]["total"] += 1
+                        sponsor_counts[sponsor]["phases"][phase] = sponsor_counts[sponsor]["phases"].get(phase, 0) + 1
+                    # Aggregate phase distribution
+                    phase_counts[phase] = phase_counts.get(phase, 0) + 1
+
                 if rows:
                     tables.append({
                         "title": f"Clinical Trials for {drug}",
@@ -803,16 +921,49 @@ class MasterAgent:
                             {"key": "title", "label": "Trial"},
                             {"key": "phase", "label": "Phase"},
                             {"key": "status", "label": "Status"},
+                            {"key": "sponsor", "label": "Sponsor"},
                             {"key": "indication", "label": "Indication"},
                             {"key": "date", "label": "Date"},
                         ],
                         "rows": rows
                     })
 
+                # Sponsor profiles table
+                if sponsor_counts:
+                    top_sponsors = sorted(sponsor_counts.items(), key=lambda x: x[1]["total"], reverse=True)[:10]
+                    sponsor_rows = []
+                    for sname, sdata in top_sponsors:
+                        phase_str = ", ".join(f"{p}: {c}" for p, c in sorted(sdata["phases"].items()))
+                        sponsor_rows.append({
+                            "sponsor": sname[:35],
+                            "trials": sdata["total"],
+                            "phases": phase_str,
+                        })
+                    tables.append({
+                        "title": f"Top Sponsors — {drug}",
+                        "columns": [
+                            {"key": "sponsor", "label": "Sponsor"},
+                            {"key": "trials", "label": "Trials"},
+                            {"key": "phases", "label": "Phase Distribution"},
+                        ],
+                        "rows": sponsor_rows,
+                    })
+
+                # Phase distribution chart
+                if phase_counts:
+                    phase_labels = sorted(phase_counts.keys())
+                    charts.append({
+                        "title": f"Trial Phase Distribution — {drug}",
+                        "chart_type": "bar",
+                        "labels": phase_labels,
+                        "datasets": [{"label": "Trials", "data": [phase_counts[p] for p in phase_labels], "color": "#00B4D8"}],
+                    })
+
             evidence_count = len(response.evidence) if response else 0
             return {
                 "summary": f"Found {evidence_count} clinical trials for {drug}.",
                 "tables": tables,
+                "charts": charts,
                 "status": "success"
             }
 
