@@ -425,6 +425,7 @@ const Results = () => {
         onClose={() => setShowDetailPanel(false)}
         opportunity={detailOpportunity}
         evidenceItems={detailEvidence}
+        allEvidence={allEvidence}
         drugName={drugName}
         onSave={handleSaveOpportunity}
         isSaved={detailOpportunity ? savedIds.includes(detailOpportunity.indication) : false}

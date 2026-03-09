@@ -63,10 +63,7 @@ const OpportunityDetailPanel = ({
   const confidenceLevel = compositeScore.confidence_level || 'moderate';
 
   // Get evidence for this indication
-  const indicationEvidence = evidenceItems.length > 0 ? evidenceItems :
-    allEvidence.filter((e) =>
-      e.indication?.toLowerCase() === indication.toLowerCase()
-    );
+  const indicationEvidence = allEvidence.length > 0 ? allEvidence : evidenceItems;
 
   // Group evidence by source
   const evidenceBySource = indicationEvidence.reduce((acc, e) => {
