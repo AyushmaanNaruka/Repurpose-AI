@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sidebar, Header, MobileNav } from '../components/layout';
 import { X } from 'lucide-react';
@@ -16,11 +16,20 @@ const MainLayout = () => {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const theme = useAppStore((s) => s.theme);
+  const location = useLocation();
+  const mainRef = React.useRef(null);
 
   // Apply theme class to document
   useEffect(() => {
     document.documentElement.classList.toggle('light-theme', theme === 'light');
   }, [theme]);
+
+  // Scroll to top on page navigation
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTo(0, 0);
+    }
+  }, [location.pathname]);
 
   // Global keyboard shortcuts
   const handleGlobalKeyDown = useCallback((e) => {
@@ -124,7 +133,7 @@ const MainLayout = () => {
       <div className="flex-1 flex flex-col overflow-hidden">
         <Header onMenuClick={() => setMobileMenuOpen(true)} />
 
-        <main className="flex-1 overflow-auto pb-20 lg:pb-0">
+        <main ref={mainRef} className="flex-1 overflow-auto pb-20 lg:pb-0">
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}

@@ -261,7 +261,7 @@ const Chat = () => {
   };
 
   return (
-    <div className="flex h-full">
+    <div className="flex" style={{ height: 'calc(100vh - 7.5rem)' }}>
       {/* Conversation History Sidebar */}
       <AnimatePresence>
         {showHistory && (

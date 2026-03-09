@@ -10,6 +10,7 @@ import {
   ResultsHeader,
   OpportunityList,
   EvidencePanel,
+  EvidenceItem,
   AIInsights,
   OpportunityDetailPanel,
   StrategicBrief,
@@ -34,6 +35,8 @@ const Results = () => {
   const [exportLoading, setExportLoading] = useState(false);
   const [previewBlob, setPreviewBlob] = useState(null);
   const [previewTitle, setPreviewTitle] = useState('');
+  const [evidenceSourceFilter, setEvidenceSourceFilter] = useState('all');
+  const [evidenceShowCount, setEvidenceShowCount] = useState(50);
 
   const {
     searchResults,
@@ -336,18 +339,90 @@ const Results = () => {
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="grid lg:grid-cols-3 gap-6"
+            className="space-y-6"
           >
-            <div className="lg:col-span-2">
-              <SourceDistribution evidenceItems={allEvidence} />
-            </div>
-            <div>
-              <div className="card p-6">
-                <h3 className="font-semibold text-text-primary mb-4">Evidence Summary</h3>
-                <p className="text-3xl font-bold text-brand-yellow mb-1">{totalEvidence}</p>
-                <p className="text-text-muted">Total evidence items</p>
+            {/* Top row: Pie chart + summary */}
+            <div className="grid lg:grid-cols-3 gap-6">
+              <div className="lg:col-span-2">
+                <SourceDistribution evidenceItems={allEvidence} />
+              </div>
+              <div>
+                <div className="card p-6">
+                  <h3 className="font-semibold text-text-primary mb-4">Evidence Summary</h3>
+                  <p className="text-3xl font-bold text-brand-yellow mb-1">{totalEvidence}</p>
+                  <p className="text-text-muted">Total evidence items</p>
+                </div>
               </div>
             </div>
+
+            {/* Source filter pills + Evidence list */}
+            {(() => {
+              const evidenceBySource = allEvidence.reduce((acc, e) => {
+                const src = e.source || 'unknown';
+                if (!acc[src]) acc[src] = [];
+                acc[src].push(e);
+                return acc;
+              }, {});
+              const filteredEvidence = evidenceSourceFilter === 'all'
+                ? allEvidence
+                : evidenceBySource[evidenceSourceFilter] || [];
+
+              return (
+                <div className="card p-6">
+                  <h3 className="font-semibold text-text-primary mb-4">All Evidence Items</h3>
+
+                  {/* Source filter pills */}
+                  <div className="flex flex-wrap gap-2 mb-4">
+                    <button
+                      onClick={() => { setEvidenceSourceFilter('all'); setEvidenceShowCount(50); }}
+                      className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+                        evidenceSourceFilter === 'all'
+                          ? 'bg-brand-yellow text-black'
+                          : 'bg-brand-darker text-text-secondary hover:bg-brand-dark hover:text-text-primary'
+                      }`}
+                    >
+                      All ({allEvidence.length})
+                    </button>
+                    {Object.entries(evidenceBySource)
+                      .sort((a, b) => b[1].length - a[1].length)
+                      .map(([source, items]) => (
+                        <button
+                          key={source}
+                          onClick={() => { setEvidenceSourceFilter(source); setEvidenceShowCount(50); }}
+                          className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+                            evidenceSourceFilter === source
+                              ? 'bg-brand-yellow text-black'
+                              : 'bg-brand-darker text-text-secondary hover:bg-brand-dark hover:text-text-primary'
+                          }`}
+                        >
+                          {source.replace(/_/g, ' ')} ({items.length})
+                        </button>
+                      ))}
+                  </div>
+
+                  {/* Evidence list */}
+                  <div className="space-y-3">
+                    {filteredEvidence.slice(0, evidenceShowCount).map((evidence, index) => (
+                      <EvidenceItem key={evidence.id || `${evidence.source}-${index}`} evidence={evidence} />
+                    ))}
+                  </div>
+
+                  {/* Load more */}
+                  {filteredEvidence.length > evidenceShowCount && (
+                    <button
+                      onClick={() => setEvidenceShowCount(prev => prev + 50)}
+                      className="mt-4 w-full py-2.5 rounded-xl bg-brand-darker border border-brand-border text-sm text-text-secondary hover:text-text-primary hover:border-brand-yellow/30 transition-colors"
+                    >
+                      Show more ({filteredEvidence.length - evidenceShowCount} remaining)
+                    </button>
+                  )}
+
+                  {filteredEvidence.length === 0 && (
+                    <p className="text-text-muted text-center py-8">No evidence items found</p>
+                  )}
+                </div>
+              );
+            })()}
           </motion.div>
         )}
 

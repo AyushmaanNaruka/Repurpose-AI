@@ -57,7 +57,7 @@ const FileUploadZone = ({ onFileUploaded, onClose }) => {
       initial={{ opacity: 0, height: 0 }}
       animate={{ opacity: 1, height: 'auto' }}
       exit={{ opacity: 0, height: 0 }}
-      className="border-t border-brand-border px-6 py-3"
+      className="border-t border-brand-border px-6 py-3 overflow-hidden flex-shrink-0"
     >
       <div className="flex items-center justify-between mb-2">
         <span className="text-xs font-medium text-text-muted">Upload Internal Document (PDF)</span>
